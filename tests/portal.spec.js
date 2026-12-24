@@ -345,11 +345,11 @@ test('clients upload vet records for a chosen dog and see per-file failures', as
   await authenticatedPortal(page);
   const stored = [];
   await page.route('**/api/dogs/test-dog/records**', async route => {
-    if (route.request().method() === 'GET') { await route.fulfill({ json: { records: stored } }); return; }
+    if (route.request().method() === 'GET') { await route.fulfill({ json: { records: stored, maxBytes: 3500000, uploadsOpen: true } }); return; }
     const query = new URL(route.request().url()).searchParams;
     expect(route.request().headers()['x-csrf-token']).toBe('test-only-csrf');
     if (query.get('name') === 'bad.pdf') { await route.fulfill({ status: 415, json: { error: 'Upload a PDF, JPG, PNG or HEIC file.' } }); return; }
-    stored.push({ id: 'record-1', type: query.get('type'), uploadedAt: '2026-12-24T18:00:00.000Z', fileName: '2026-12-24_RABIES_Owner_rabies_a1b2c3d4.pdf' });
+    stored.push({ id: 'record-1', scanned: true, type: query.get('type'), uploadedAt: '2026-12-24T18:00:00.000Z', fileName: '2026-12-24_RABIES_Owner_rabies_a1b2c3d4.pdf' });
     await route.fulfill({ status: 201, json: { record: { id: 'record-1' } } });
   });
   await page.goto('/portal/#/records');
@@ -366,4 +366,37 @@ test('clients upload vet records for a chosen dog and see per-file failures', as
     await page.screenshot({ path: testInfo.outputPath(`vet-records-${width}.png`), fullPage: true });
   }
   expect((await new AxeBuilder({ page }).include('#content').analyze()).violations).toEqual([]);
+});
+
+test('oversized photos are resized and uploads stay closed without a scanner', async ({ page }) => {
+  await authenticatedPortal(page);
+  let uploadsOpen = true;
+  const names = [];
+  await page.route('**/api/dogs/test-dog/records**', async route => {
+    if (route.request().method() === 'GET') { await route.fulfill({ json: { records: [], maxBytes: 200000, uploadsOpen } }); return; }
+    names.push(new URL(route.request().url()).searchParams.get('name'));
+    await route.fulfill({ status: 201, json: { record: { id: 'record-1' } } });
+  });
+  await page.goto('/portal/#/records');
+  await expect(page.getByLabel('Files')).toBeVisible();
+  const png = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300; canvas.height = 300;
+    const context = canvas.getContext('2d');
+    const pixels = context.createImageData(300, 300);
+    for (let i = 0; i < pixels.data.length; i++) pixels.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const buffer = Buffer.from(png, 'base64');
+  expect(buffer.length).toBeGreaterThan(200000);
+  await page.getByLabel('Files').setInputFiles([{ name: 'photo.png', mimeType: 'image/png', buffer }, { name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(200001) }]);
+  await page.getByRole('button', { name: 'Upload records' }).click();
+  await expect(page.getByText('1 file uploaded.')).toBeVisible();
+  await expect(page.getByText('big.pdf: Each file must be 0.2 MB or smaller.')).toBeVisible();
+  expect(names).toEqual(['photo.png']);
+  uploadsOpen = false;
+  await page.reload();
+  await expect(page.getByText(/Uploads are not open yet/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload records' })).toHaveCount(0);
 });

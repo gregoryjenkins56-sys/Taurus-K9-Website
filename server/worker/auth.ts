@@ -13,6 +13,8 @@ export interface Env {
   AGREEMENT_DOCUMENTS?: R2Bucket;
   AGREEMENT_FONT_KEY?: string;
   VET_RECORDS?: R2Bucket;
+  VET_SCAN_MAX_BYTES?: string;
+  CLOUDMERSIVE_API_KEY?: string;
   HUBSPOT_SYNC_ENABLED?: string;
   HUBSPOT_ACCESS_TOKEN?: string;
 }
