@@ -42,6 +42,10 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Private veterinary-record storage. Never enable public access on these buckets.
+  "r2_buckets": [
+    { "binding": "VET_RECORDS", "bucket_name": "taurus-k9-vet-records-dev" }
+  ],
   "env": {
     "preview": {
       "name": "taurus-k9-webstuff",
@@ -58,6 +62,10 @@
         "AUTH_ISSUER": "https://dev-an352s76u7pyqmzz.us.auth0.com/",
         "AUTH_CLIENT_ID": "u1mhjXUkU3tUcBwXd4K9mnM5suq6G1MI"
       },
+      // The "preview" environment is the Worker clients currently use, so this bucket holds real records.
+      "r2_buckets": [
+        { "binding": "VET_RECORDS", "bucket_name": "taurus-k9-vet-records" }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -81,6 +89,9 @@
         "AUTH_ISSUER": "https://dev-an352s76u7pyqmzz.us.auth0.com/",
         "AUTH_CLIENT_ID": "u1mhjXUkU3tUcBwXd4K9mnM5suq6G1MI"
       },
+      "r2_buckets": [
+        { "binding": "VET_RECORDS", "bucket_name": "taurus-k9-vet-records-production" }
+      ],
       "d1_databases": [
         {
           "binding": "DB",

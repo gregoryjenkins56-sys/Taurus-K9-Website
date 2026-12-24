@@ -542,7 +542,7 @@ and a staff account:
 7. Revoking staff role or deactivating user takes effect on the next request.
 8. Sign out; prior session token no longer works, and opening the client portal
    again shows the Auth0 login screen instead of signing in silently.
-9. Veterinary uploads/review, agreement, payment, and completed-agreement
+9. Agreement, payment, and completed-agreement
    document areas remain unavailable.
 
 Rate limits: 10 login starts/minute/IP, 20 callbacks/minute/IP, 120 API or portal

@@ -32,7 +32,7 @@ async function api(path, method = 'GET', body) {
 }
 
 function unavailable() {
-  return [notice('This feature is not configured. Veterinary uploads, agreement downloads, signing, and payments are unavailable. No sample data is used.'),
+  return [notice('This feature is not configured. Agreement downloads, signing, and payments are unavailable. No sample data is used.'),
     el('p', {}, 'Contact Taurus K9 if you need assistance. No provider actions can be submitted here.')];
 }
 function field(label, name, value = '', required = false, maxLength = 120, type = 'text') {
@@ -117,6 +117,85 @@ async function reviewAgreement(agreementId) {
     el('section', { class: 'portal-signing-action' }, el('h2', {}, 'Signing with Adobe Acrobat Sign'), el('p', { id: 'adobe-signing-status' }, 'Live Adobe signing is not configured. This view is read-only and does not record initials, consent, or signatures.'), button)];
 }
 
+const recordTypes = [['VACCINATION', 'Vaccination record'], ['RABIES', 'Rabies certificate'], ['BORDETELLA', 'Bordetella (kennel cough)'],
+  ['HEARTWORM', 'Heartworm test'], ['SPAY-NEUTER', 'Spay / neuter'], ['MEDICAL', 'Medical history or medication'], ['OTHER', 'Other']];
+const maxRecordFiles = 6;
+const maxRecordBytes = 15 * 1024 * 1024;
+const recordTypeName = type => (recordTypes.find(([value]) => value === type) || ['', 'Other'])[1];
+const recordDate = value => new Date(value).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+function select(label, name, options) {
+  const input = el('select', { name, required: '' }, options.map(([value, title]) => el('option', { value }, title)));
+  return el('label', {}, label, input);
+}
+async function sendRecord(dogId, type, file) {
+  const query = new URLSearchParams({ type, name: file.name });
+  const response = await fetch(`/api/dogs/${encodeURIComponent(dogId)}/records?${query}`, {
+    method: 'POST', credentials: 'same-origin', body: file,
+    headers: { 'content-type': 'application/octet-stream', 'x-csrf-token': account.csrfToken }
+  });
+  const data = await response.json();
+  if (!response.ok) throw new ApiError(response.status, data.error || 'The file could not be uploaded.');
+}
+function recordUploader(dogs, refresh) {
+  const files = el('input', { name: 'files', type: 'file', multiple: '', required: '', accept: '.pdf,.jpg,.jpeg,.png,.heic,.heif', 'aria-describedby': 'record-file-help' });
+  const button = el('button', { type: 'submit' }, 'Upload records');
+  const result = el('div', { role: 'status' });
+  const form = el('form', { method: 'post', action: '/api/unavailable' },
+    select('Dog', 'dog', dogs.map(dog => [dog.id, dog.name])), select('Record type', 'type', recordTypes),
+    el('label', {}, 'Files', files), el('p', { class: 'help', id: 'record-file-help' }, 'PDF, JPG, PNG or HEIC. Up to 6 files, 15 MB each.'), button, result);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const chosen = [...files.files];
+    if (chosen.length > maxRecordFiles) { result.textContent = `Choose up to ${maxRecordFiles} files at a time.`; return; }
+    const { dog, type } = Object.fromEntries(new FormData(form));
+    const failures = [];
+    button.disabled = true;
+    for (const [index, file] of chosen.entries()) {
+      result.textContent = `Uploading ${index + 1} of ${chosen.length}...`;
+      try {
+        if (file.size > maxRecordBytes) throw new ApiError(413, 'Each file must be 15 MB or smaller.');
+        await sendRecord(dog, type, file);
+      } catch (error) {
+        failures.push(`${file.name}: ${error instanceof ApiError ? error.message : 'Upload failed. Check your connection and try again.'}`);
+      }
+    }
+    const saved = chosen.length - failures.length;
+    result.replaceChildren(...(saved ? [el('p', {}, `${saved} ${saved === 1 ? 'file' : 'files'} uploaded.`)] : []),
+      ...failures.map(message => el('p', { class: 'record-error' }, message)));
+    files.value = '';
+    button.disabled = false;
+    if (saved) await refresh();
+  });
+  return form;
+}
+async function recordsPage(household) {
+  if (!household) return [notice('No household is assigned. Contact Taurus K9.')];
+  const { dogs } = await api(`/api/households/${household.id}/dogs`);
+  if (!dogs.length) return [notice('Add your dog first, then you can upload vet records.'), link('/dogs', 'Add a dog')];
+  const list = el('div');
+  const refresh = async () => {
+    try {
+      const groups = await Promise.all(dogs.map(async dog => ({ dog, records: (await api(`/api/dogs/${dog.id}/records`)).records })));
+      list.replaceChildren(...groups.map(({ dog, records }) => records.length
+        ? table(`${dog.name}'s records`, ['Uploaded', 'Type', 'File'], records.map(record => [recordDate(record.uploadedAt), recordTypeName(record.type),
+          el('a', { href: `/api/dogs/${dog.id}/records/${record.id}`, download: '' }, record.fileName)]))
+        : notice(`No records uploaded for ${dog.name} yet.`)));
+    } catch (error) {
+      list.replaceChildren(notice(error instanceof ApiError ? error.message : 'Your records could not be loaded. Refresh to try again.'));
+    }
+  };
+  await refresh();
+  return [card('Upload vet records', recordUploader(dogs, refresh)), list];
+}
+async function staffRecordsPage() {
+  const { folder, records } = await api('/api/admin/vet-records');
+  const byDog = Map.groupBy(records, record => record.dog);
+  return [notice(`Folder: ${folder}`),
+    ...(records.length ? [...byDog.keys()].sort().map(dog => table(dog, ['Uploaded', 'Type', 'File'], byDog.get(dog).map(record =>
+      [recordDate(record.uploadedAt), recordTypeName(record.type), el('a', { href: `/api/admin/vet-records/${record.id}`, download: '' }, record.fileName)])))
+      : [notice('No vet records uploaded yet.')])];
+}
+
 const routes = {
   '/dashboard': { title: 'Your dashboard', async view(household) {
     const data = household ? await api(`/api/households/${household.id}/dogs`) : { dogs: [] };
@@ -133,8 +212,9 @@ const routes = {
         card('My Dogs', el('p', {}, `${data.dogs.length} dogs in the selected household.`), link('/dogs', 'Manage dogs')),
         card('Owner information', link('/profile', 'Manage contact information')),
         card('My Agreement', link('/agreement', 'Review your assigned agreements')),
+        card('Veterinary Records', link('/records', 'Upload and view vet records')),
         card('Completed Documents', link('/documents', 'View completed agreement records')),
-        ...['Veterinary Records', 'Payments'].map(title => card(title, el('span', { class: 'status status-unavailable' }, 'Unavailable')))),
+        ...['Payments'].map(title => card(title, el('span', { class: 'status status-unavailable' }, 'Unavailable')))),
       notice('Training readiness is unavailable until records, agreements, and payments have verified backend workflows.')];
   } },
   '/profile': { title: 'Owner information', async view(household) {
@@ -160,7 +240,7 @@ const routes = {
         'Add dog', data => api(`/api/households/${household.id}/dogs`, 'POST', data)))
     ];
   } },
-  '/records': { title: 'Veterinary Records', view: unavailable },
+  '/records': { title: 'Veterinary Records', view: recordsPage },
   '/agreement': { title: 'My Agreement', view: () => agreementsPage() },
   '/payments': { title: 'Payments', view: unavailable },
   '/documents': { title: 'Completed Documents', view: () => agreementsPage(true) },
@@ -169,7 +249,7 @@ const routes = {
     return [notice('Showing up to 100 households. Clients create their own account and household when they first sign in; staff roles are assigned only by the database operator.'),
       clients.length ? table('Client households', ['Contact name', 'Phone', 'City'], clients.map(row => [row.contact_name, row.phone, row.city])) : notice('No client households yet.')];
   } },
-  '/admin/reviews': { title: 'Record reviews', role: 'reviewer', view: unavailable },
+  '/admin/vet-records': { title: 'Client vet records', role: 'reviewer', view: staffRecordsPage },
   '/admin/audit': { title: 'Audit history', role: 'admin', async view() {
     const { events } = await api('/api/admin/audit');
     return [notice('Showing up to 100 most recent events. No contact details or tokens are recorded in these events.'),

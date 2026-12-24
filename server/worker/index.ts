@@ -4,6 +4,7 @@ import { agreementRoutes } from './agreements.ts';
 import { enqueueHubspot, hubspotDiagnostics, hubspotEnabled, processHubspot } from './hubspot.ts';
 import { input, json, text } from './http.ts';
 import { videoApi } from './videos.ts';
+import { recordRoutes } from './records.ts';
 
 function audit(env: Env, user: string, action: string, resource: string) {
   return env.DB.prepare('INSERT INTO audit_logs(id, actor_id, action, resource_id) VALUES (?, ?, ?, ?)')
@@ -72,6 +73,8 @@ async function api(request: Request, env: Env, path: string) {
   if (agreementResponse) return agreementResponse;
   const videoResponse = await videoApi(request, env, path, identity);
   if (videoResponse) return videoResponse;
+  const recordResponse = await recordRoutes(request, env, path, identity);
+  if (recordResponse) return recordResponse;
   if (path === '/api/auth/logout' && request.method === 'POST') return logout(request, env, identity);
   if (path === '/api/me' && request.method === 'GET') {
     const { results } = await env.DB.prepare(
