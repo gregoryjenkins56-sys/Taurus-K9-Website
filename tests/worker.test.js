@@ -1210,3 +1210,13 @@ test('records without a clean scan cannot be downloaded by clients or staff', as
   assert.equal((await request(`/api/dogs/dog-a/records/${recordId}`, 'client-a')).status, 409);
   assert.equal((await request(`/api/admin/vet-records/${recordId}`, 'admin')).status, 409);
 });
+test('the scanner key can come from the Cloudflare Secrets Store and fails closed', async () => {
+  const calls = mockScan(verdict(true));
+  const stored = { ...env, CLOUDMERSIVE_API_KEY: { get: async () => 'store-key\n' } };
+  assert.equal((await uploadRecord('client-a', 'dog-a', {}, stored)).status, 201);
+  assert.equal(calls[0].headers.Apikey, 'store-key');
+  const broken = { ...env, CLOUDMERSIVE_API_KEY: { get: async () => { throw new Error('missing'); } } };
+  assert.equal((await uploadRecord('client-a', 'dog-a', {}, broken)).status, 503);
+  assert.equal((await (await request('/api/dogs/dog-a/records', 'client-a', {}, broken)).json()).uploadsOpen, false);
+  assert.equal(calls.length, 1);
+});

@@ -14,7 +14,7 @@ export interface Env {
   AGREEMENT_FONT_KEY?: string;
   VET_RECORDS?: R2Bucket;
   VET_SCAN_MAX_BYTES?: string;
-  CLOUDMERSIVE_API_KEY?: string;
+  CLOUDMERSIVE_API_KEY?: string | SecretsStoreSecret;
   HUBSPOT_SYNC_ENABLED?: string;
   HUBSPOT_ACCESS_TOKEN?: string;
 }

@@ -1,7 +1,7 @@
 import { HttpError, rateLimit, requireStaff } from './auth.ts';
 import type { Env, Identity } from './auth.ts';
 import { json } from './http.ts';
-import { isClean, requireScanner, scanLimit } from './scan.ts';
+import { isClean, requireScanner, scanLimit, scannerKey } from './scan.ts';
 
 // R2 has no real folders: the "/" separators in each key display as folders in the dashboard.
 export const RECORDS_ROOT = 'CLIENT BOARD & TRAIN VET RECORDS';
@@ -112,7 +112,7 @@ async function download(env: Env, identity: Identity, match: R2Object | undefine
 
 async function upload(request: Request, env: Env, identity: Identity, dog: Dog) {
   const store = bucket(env);
-  requireScanner(env);
+  await requireScanner(env);
   await rateLimit(request, env, `vet-upload:${identity.id}`, 40, 3600);
   const query = new URL(request.url).searchParams;
   const type = query.get('type') || '';
@@ -149,7 +149,7 @@ export async function recordRoutes(request: Request, env: Env, path: string, ide
     if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     const records = await dogRecords(env, dog);
     if (client[2]) return download(env, identity, records.find(object => object.customMetadata?.recordId === client[2]));
-    return json({ records: records.map(describe), maxBytes: maxBytes(env), uploadsOpen: Boolean(env.CLOUDMERSIVE_API_KEY) });
+    return json({ records: records.map(describe), maxBytes: maxBytes(env), uploadsOpen: Boolean(await scannerKey(env)) });
   }
   const staff = path.match(/^\/api\/admin\/vet-records(?:\/([a-f0-9-]{36}))?$/);
   if (staff) {
