@@ -93,7 +93,8 @@ before(async () => {
     modules: true,
     script: 'export default { fetch() { return new Response("test database"); } }',
     compatibilityDate: '2026-10-19',
-    d1Databases: ['DB']
+    d1Databases: ['DB'],
+    r2Buckets: ['VET_RECORDS']
   }));
   db = await mf.getD1Database('DB');
   for (const file of ['0001_foundation.sql', '0002_hubspot_sync.sql', '0003_training_videos.sql']) {
@@ -113,7 +114,7 @@ before(async () => {
   assert.equal(legacy.access_timezone, 'America/Chicago');
   assert.match(legacy.updated_at, /^\d{4}-\d{2}-\d{2}T.*Z$/);
   env = {
-    DB: db,
+    DB: db, VET_RECORDS: await mf.getR2Bucket('VET_RECORDS'),
     ASSETS: { fetch: async request => new Response(new URL(request.url).pathname.startsWith('/portal/') ? 'protected portal' : 'public site') },
     APP_ENV: 'development', APP_ORIGIN: origin,
     AUTH_ISSUER: issuer, AUTH_CLIENT_ID: 'test-client', AUTH_CLIENT_SECRET: 'test-only-secret'
@@ -1113,4 +1114,53 @@ test('audit failure rolls back the account mutation rather than reporting partia
   } finally {
     await db.prepare('DROP TRIGGER test_audit_failure').run();
   }
+});
+
+const pdf = new TextEncoder().encode('%PDF-1.7 fixture');
+function uploadRecord(user, dog, { bytes = pdf, type = 'RABIES', name = 'rabies cert.pdf', headers = {} } = {}, bindings = env) {
+  return request(`/api/dogs/${dog}/records?${new URLSearchParams({ type, name })}`, user, { method: 'POST', body: bytes,
+    headers: { origin, 'x-csrf-token': sessions[user].csrf, 'content-type': 'application/octet-stream', ...headers } }, bindings);
+}
+test('vet records are filed by dog name and stay private to the owning household', async () => {
+  await db.prepare("UPDATE dogs SET name='Bella' WHERE id IN ('dog-a','dog-b')").run();
+  await db.prepare("UPDATE households SET contact_name='Pat Smith' WHERE id='house-a'").run();
+  const created = await uploadRecord('client-a', 'dog-a');
+  assert.equal(created.status, 201);
+  const { record } = await created.json();
+  const { objects } = await env.VET_RECORDS.list();
+  assert.equal(objects.length, 1);
+  assert.match(objects[0].key, /^CLIENT BOARD & TRAIN VET RECORDS\/BELLA\/\d{4}-\d\d-\d\d_RABIES_Smith_rabies-cert_[a-f0-9]{8}\.pdf$/);
+  const mine = await (await request('/api/dogs/dog-a/records', 'client-a')).json();
+  assert.deepEqual(mine.records.map(item => [item.id, item.type, item.dog]), [[record.id, 'RABIES', 'BELLA']]);
+  const file = await request(`/api/dogs/dog-a/records/${record.id}`, 'client-a');
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()), pdf);
+  assert.match(file.headers.get('content-disposition'), /^attachment;/);
+  assert.equal(file.headers.get('cache-control'), 'no-store');
+  // Same dog name, different household: shared folder, no shared access.
+  assert.deepEqual((await (await request('/api/dogs/dog-b/records', 'client-b')).json()).records, []);
+  assert.equal((await request(`/api/dogs/dog-b/records/${record.id}`, 'client-b')).status, 404);
+  assert.equal((await request(`/api/dogs/dog-a/records/${record.id}`, 'client-b')).status, 404);
+  assert.equal((await uploadRecord('client-b', 'dog-a')).status, 404);
+  assert.equal((await request('/api/admin/vet-records', 'client-a')).status, 403);
+  assert.equal((await request(`/api/admin/vet-records/${record.id}`, 'client-a')).status, 403);
+  assert.equal((await (await request('/api/admin/vet-records', 'reviewer')).json()).records.length, 1);
+  const staffFile = await request(`/api/admin/vet-records/${record.id}`, 'admin');
+  assert.equal(staffFile.status, 200);
+  await staffFile.arrayBuffer();
+  assert.equal((await request('/api/dogs/dog-a/records')).status, 401);
+  const { results } = await db.prepare("SELECT action FROM audit_logs WHERE resource_id=? ORDER BY created_at").bind(record.id).all();
+  assert.deepEqual(results.map(row => row.action).sort(), ['vet_record.downloaded', 'vet_record.downloaded', 'vet_record.uploaded']);
+});
+test('vet record uploads reject disguised, oversized, empty and unverified requests', async () => {
+  const before = (await env.VET_RECORDS.list()).objects.length;
+  assert.equal((await uploadRecord('client-a', 'dog-a', { bytes: new TextEncoder().encode('MZ not a pdf') })).status, 415);
+  assert.equal((await uploadRecord('client-a', 'dog-a', { bytes: new Uint8Array(15 * 1024 * 1024 + 1) })).status, 413);
+  assert.equal((await uploadRecord('client-a', 'dog-a', { bytes: new Uint8Array(0) })).status, 400);
+  assert.equal((await uploadRecord('client-a', 'dog-a', { type: '../X' })).status, 400);
+  assert.equal((await uploadRecord('client-a', 'dog-a', { headers: { 'x-csrf-token': 'wrong' } })).status, 403);
+  assert.equal((await uploadRecord('client-a', 'dog-a', {}, { ...env, VET_RECORDS: undefined })).status, 503);
+  assert.equal((await env.VET_RECORDS.list()).objects.length, before);
+  await db.prepare("UPDATE dogs SET name='../R\u00e9x/\u{1F415}' WHERE id='dog-a'").run();
+  assert.equal((await uploadRecord('client-a', 'dog-a', { name: '../../x"\r\n.pdf' })).status, 201);
+  assert.ok((await env.VET_RECORDS.list()).objects.some(object => /^CLIENT BOARD & TRAIN VET RECORDS\/REX\/[^/"\r\n]+\.pdf$/.test(object.key)));
 });

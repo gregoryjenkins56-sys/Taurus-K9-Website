@@ -341,3 +341,29 @@ test('desktop and narrow mobile layouts have no overflow and preserve the full d
   const scan = await new AxeBuilder({ page }).analyze();
   expect(scan.violations).toEqual([]);
 });
+test('clients upload vet records for a chosen dog and see per-file failures', async ({ page }, testInfo) => {
+  await authenticatedPortal(page);
+  const stored = [];
+  await page.route('**/api/dogs/test-dog/records**', async route => {
+    if (route.request().method() === 'GET') { await route.fulfill({ json: { records: stored } }); return; }
+    const query = new URL(route.request().url()).searchParams;
+    expect(route.request().headers()['x-csrf-token']).toBe('test-only-csrf');
+    if (query.get('name') === 'bad.pdf') { await route.fulfill({ status: 415, json: { error: 'Upload a PDF, JPG, PNG or HEIC file.' } }); return; }
+    stored.push({ id: 'record-1', type: query.get('type'), uploadedAt: '2026-12-24T18:00:00.000Z', fileName: '2026-12-24_RABIES_Owner_rabies_a1b2c3d4.pdf' });
+    await route.fulfill({ status: 201, json: { record: { id: 'record-1' } } });
+  });
+  await page.goto('/portal/#/records');
+  await expect(page.getByText('No records uploaded for River yet.')).toBeVisible();
+  await page.getByLabel('Record type').selectOption('RABIES');
+  await page.getByLabel('Files').setInputFiles(['rabies.pdf', 'bad.pdf'].map(name => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') })));
+  await page.getByRole('button', { name: 'Upload records' }).click();
+  await expect(page.getByText('1 file uploaded.')).toBeVisible();
+  await expect(page.getByText('bad.pdf: Upload a PDF, JPG, PNG or HEIC file.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /2026-12-24_RABIES/ })).toHaveAttribute('href', '/api/dogs/test-dog/records/record-1');
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`vet-records-${width}.png`), fullPage: true });
+  }
+  expect((await new AxeBuilder({ page }).include('#content').analyze()).violations).toEqual([]);
+});

@@ -12,6 +12,7 @@ export interface Env {
   CONTRACT_SIGNING_ENABLED?: string;
   AGREEMENT_DOCUMENTS?: R2Bucket;
   AGREEMENT_FONT_KEY?: string;
+  VET_RECORDS?: R2Bucket;
   HUBSPOT_SYNC_ENABLED?: string;
   HUBSPOT_ACCESS_TOKEN?: string;
 }
