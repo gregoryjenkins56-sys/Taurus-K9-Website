@@ -22,7 +22,8 @@ only after an explicit clean result. Unclean files are discarded and logged as `
 A missing key, timeout, quota limit or unexpected response rejects the upload. Files without a recorded
 clean scan cannot be downloaded from the portal. The scanner receives the file with a generic name.
 
-Set the key as a Worker secret named `CLOUDMERSIVE_API_KEY`; uploads stay closed until it exists.
+The key is the `CLOUDMERSIVE_API_KEY` entry in the Cloudflare account's Secrets Store, bound in `wrangler.jsonc`;
+uploads stay closed if it is missing.
 To accept larger files, move to a paid Cloudmersive plan and raise `VET_SCAN_MAX_BYTES` (15 MB maximum).
 
 Live clients use the `preview` Wrangler environment, bucket `taurus-k9-vet-records`.

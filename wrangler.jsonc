@@ -68,6 +68,9 @@
       "r2_buckets": [
         { "binding": "VET_RECORDS", "bucket_name": "taurus-k9-vet-records" }
       ],
+      "secrets_store_secrets": [
+        { "binding": "CLOUDMERSIVE_API_KEY", "store_id": "84dd09fd30e0455d93bd5670768a3841", "secret_name": "CLOUDMERSIVE_API_KEY" }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
