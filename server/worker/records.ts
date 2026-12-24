@@ -126,7 +126,7 @@ async function upload(request: Request, env: Env, identity: Identity, dog: Dog) 
   }
   const recordId = crypto.randomUUID();
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const lastName = clean(dog.contact_name, 'Client', 120).split(' ').pop();
+  const lastName = clean(dog.contact_name.includes('@') ? '' : dog.contact_name, 'Client', 120).split(' ').pop();
   const original = clean((query.get('name') || '').slice(0, 255).replace(/\.[^.]*$/, ''), 'record', 60).replace(/[ ']+/g, '-');
   const key = `${dogFolder(dog.name)}${date}_${type}_${lastName}_${original}_${recordId.slice(0, 8)}.${extension}`;
   const stored = await store.put(key, bytes, {
