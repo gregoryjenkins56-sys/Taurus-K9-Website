@@ -117,7 +117,8 @@ before(async () => {
     DB: db, VET_RECORDS: await mf.getR2Bucket('VET_RECORDS'),
     ASSETS: { fetch: async request => new Response(new URL(request.url).pathname.startsWith('/portal/') ? 'protected portal' : 'public site') },
     APP_ENV: 'development', APP_ORIGIN: origin,
-    AUTH_ISSUER: issuer, AUTH_CLIENT_ID: 'test-client', AUTH_CLIENT_SECRET: 'test-only-secret'
+    AUTH_ISSUER: issuer, AUTH_CLIENT_ID: 'test-client', AUTH_CLIENT_SECRET: 'test-only-secret',
+    CLOUDMERSIVE_API_KEY: 'test-only-scan-key'
   };
 });
 after(async () => { globalThis.fetch = realFetch; await mf?.dispose(); });
@@ -1121,10 +1122,25 @@ function uploadRecord(user, dog, { bytes = pdf, type = 'RABIES', name = 'rabies 
   return request(`/api/dogs/${dog}/records?${new URLSearchParams({ type, name })}`, user, { method: 'POST', body: bytes,
     headers: { origin, 'x-csrf-token': sessions[user].csrf, 'content-type': 'application/octet-stream', ...headers } }, bindings);
 }
+function mockScan(...replies) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, 'https://api.cloudmersive.com/virus/scan/file');
+    calls.push(init);
+    const reply = replies[Math.min(calls.length, replies.length) - 1];
+    if (reply instanceof Error) throw reply;
+    return reply.clone();
+  };
+  return calls;
+}
+const verdict = CleanResult => Response.json({ CleanResult, FoundViruses: null });
 test('vet records are filed by dog name and stay private to the owning household', async () => {
   await db.prepare("UPDATE dogs SET name='Bella' WHERE id IN ('dog-a','dog-b')").run();
   await db.prepare("UPDATE households SET contact_name='Pat Smith' WHERE id='house-a'").run();
+  const calls = mockScan(verdict(true));
   const created = await uploadRecord('client-a', 'dog-a');
+  assert.equal(calls[0].headers.Apikey, 'test-only-scan-key');
+  assert.equal(calls[0].body.get('inputFile').name, 'record.pdf');
   assert.equal(created.status, 201);
   const { record } = await created.json();
   const { objects } = await env.VET_RECORDS.list();
@@ -1152,6 +1168,7 @@ test('vet records are filed by dog name and stay private to the owning household
   assert.deepEqual(results.map(row => row.action).sort(), ['vet_record.downloaded', 'vet_record.downloaded', 'vet_record.uploaded']);
 });
 test('vet record uploads reject disguised, oversized, empty and unverified requests', async () => {
+  mockScan(verdict(true));
   const before = (await env.VET_RECORDS.list()).objects.length;
   assert.equal((await uploadRecord('client-a', 'dog-a', { bytes: new TextEncoder().encode('MZ not a pdf') })).status, 415);
   assert.equal((await uploadRecord('client-a', 'dog-a', { bytes: new Uint8Array(15 * 1024 * 1024 + 1) })).status, 413);
@@ -1163,4 +1180,33 @@ test('vet record uploads reject disguised, oversized, empty and unverified reque
   await db.prepare("UPDATE dogs SET name='../R\u00e9x/\u{1F415}' WHERE id='dog-a'").run();
   assert.equal((await uploadRecord('client-a', 'dog-a', { name: '../../x"\r\n.pdf' })).status, 201);
   assert.ok((await env.VET_RECORDS.list()).objects.some(object => /^CLIENT BOARD & TRAIN VET RECORDS\/REX\/[^/"\r\n]+\.pdf$/.test(object.key)));
+});
+test('vet records are stored only after an explicit clean scan', async () => {
+  const count = async () => (await env.VET_RECORDS.list()).objects.length;
+  const before = await count();
+  mockScan(verdict(false));
+  const blocked = await uploadRecord('client-a', 'dog-a');
+  assert.equal(blocked.status, 422);
+  assert.match((await blocked.json()).error, /failed the virus scan/);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='vet_record.blocked_by_scan' AND resource_id='dog-a'").first()).n, 1);
+  for (const reply of [new Error('offline'), new Response('', { status: 401 }), new Response('', { status: 500 }), new Response('', { status: 429 }),
+    new Response('not json'), Response.json(null), Response.json({}), Response.json({ CleanResult: 'true' })]) {
+    mockScan(reply);
+    assert.equal((await uploadRecord('client-a', 'dog-a')).status, 503);
+  }
+  const unused = mockScan(verdict(true));
+  assert.equal((await uploadRecord('client-a', 'dog-a', {}, { ...env, CLOUDMERSIVE_API_KEY: '' })).status, 503);
+  assert.equal((await uploadRecord('client-a', 'dog-a', { bytes: new Uint8Array(3_500_001) })).status, 413);
+  assert.equal(unused.length, 0);
+  assert.equal(await count(), before);
+  const retried = mockScan(new Response('', { status: 429 }), verdict(true));
+  assert.equal((await uploadRecord('client-a', 'dog-a')).status, 201);
+  assert.equal(retried.length, 2);
+});
+test('records without a clean scan cannot be downloaded by clients or staff', async () => {
+  const recordId = crypto.randomUUID();
+  await env.VET_RECORDS.put('CLIENT BOARD & TRAIN VET RECORDS/DOG A/old.pdf', pdf, { customMetadata: { recordId, dogId: 'dog-a', recordType: 'OTHER' } });
+  assert.equal((await (await request('/api/dogs/dog-a/records', 'client-a')).json()).records.find(item => item.id === recordId).scanned, false);
+  assert.equal((await request(`/api/dogs/dog-a/records/${recordId}`, 'client-a')).status, 409);
+  assert.equal((await request(`/api/admin/vet-records/${recordId}`, 'admin')).status, 409);
 });

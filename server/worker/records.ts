@@ -1,6 +1,7 @@
 import { HttpError, rateLimit, requireStaff } from './auth.ts';
 import type { Env, Identity } from './auth.ts';
 import { json } from './http.ts';
+import { isClean, requireScanner, scanLimit } from './scan.ts';
 
 // R2 has no real folders: the "/" separators in each key display as folders in the dashboard.
 export const RECORDS_ROOT = 'CLIENT BOARD & TRAIN VET RECORDS';
@@ -10,6 +11,8 @@ const contentTypes: Record<string, string> = {
   pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png', heic: 'image/heic'
 };
 type Dog = { id: string; name: string; household_id: string; contact_name: string };
+
+function maxBytes(env: Env) { return Math.min(MAX_RECORD_BYTES, scanLimit(env)); }
 
 function bucket(env: Env) {
   if (!env.VET_RECORDS) throw new HttpError(503, 'Veterinary uploads are not configured. Contact Taurus K9.');
@@ -35,9 +38,9 @@ export function detectType(bytes: Uint8Array) {
   return null;
 }
 
-async function readFile(request: Request) {
-  const tooLarge = () => new HttpError(413, 'Each file must be 15 MB or smaller.');
-  if (Number(request.headers.get('content-length')) > MAX_RECORD_BYTES) throw tooLarge();
+async function readFile(request: Request, limit: number) {
+  const tooLarge = () => new HttpError(413, `Each file must be ${Math.floor(limit / 100_000) / 10} MB or smaller.`);
+  if (Number(request.headers.get('content-length')) > limit) throw tooLarge();
   if (!request.body) throw new HttpError(400, 'Choose a file to upload.');
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -46,7 +49,7 @@ async function readFile(request: Request) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_RECORD_BYTES) { await reader.cancel(); throw tooLarge(); }
+    if (size > limit) { await reader.cancel(); throw tooLarge(); }
     chunks.push(value);
   }
   if (!size) throw new HttpError(400, 'This file is empty.');
@@ -70,7 +73,7 @@ function describe(object: R2Object) {
   const meta = object.customMetadata || {};
   return {
     id: meta.recordId, dog: object.key.split('/')[1], type: meta.recordType,
-    fileName: object.key.split('/').pop(), size: object.size, uploadedAt: object.uploaded.toISOString()
+    scanned: meta.scanStatus === 'clean', fileName: object.key.split('/').pop(), size: object.size, uploadedAt: object.uploaded.toISOString()
   };
 }
 
@@ -96,6 +99,7 @@ function audit(env: Env, user: string, action: string, resource: string) {
 }
 
 async function download(env: Env, identity: Identity, match: R2Object | undefined) {
+  if (match && match.customMetadata?.scanStatus !== 'clean') throw new HttpError(409, 'This file has not been virus scanned and cannot be downloaded.');
   const object = match && await bucket(env).get(match.key);
   if (!object) throw new HttpError(404, 'Record not found.');
   await audit(env, identity.id, 'vet_record.downloaded', object.customMetadata?.recordId || 'unknown');
@@ -108,13 +112,18 @@ async function download(env: Env, identity: Identity, match: R2Object | undefine
 
 async function upload(request: Request, env: Env, identity: Identity, dog: Dog) {
   const store = bucket(env);
+  requireScanner(env);
   await rateLimit(request, env, `vet-upload:${identity.id}`, 40, 3600);
   const query = new URL(request.url).searchParams;
   const type = query.get('type') || '';
   if (!recordTypes.includes(type)) throw new HttpError(400, 'Choose a record type.');
-  const bytes = await readFile(request);
+  const bytes = await readFile(request, maxBytes(env));
   const extension = detectType(bytes);
   if (!extension) throw new HttpError(415, 'Upload a PDF, JPG, PNG or HEIC file.');
+  if (!await isClean(env, bytes, extension)) {
+    await audit(env, identity.id, 'vet_record.blocked_by_scan', dog.id);
+    throw new HttpError(422, 'This file failed the virus scan and was not saved.');
+  }
   const recordId = crypto.randomUUID();
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const lastName = clean(dog.contact_name, 'Client', 120).split(' ').pop();
@@ -123,7 +132,8 @@ async function upload(request: Request, env: Env, identity: Identity, dog: Dog) 
   const stored = await store.put(key, bytes, {
     onlyIf: { etagDoesNotMatch: '*' },
     httpMetadata: { contentType: contentTypes[extension] },
-    customMetadata: { recordId, dogId: dog.id, householdId: dog.household_id, uploadedBy: identity.id, recordType: type }
+    customMetadata: { recordId, dogId: dog.id, householdId: dog.household_id, uploadedBy: identity.id, recordType: type,
+      scanStatus: 'clean', scannedAt: new Date().toISOString(), scanner: 'cloudmersive' }
   });
   if (!stored) throw new HttpError(409, 'The file could not be saved. Please try again.');
   try { await audit(env, identity.id, 'vet_record.uploaded', recordId); }
@@ -139,7 +149,7 @@ export async function recordRoutes(request: Request, env: Env, path: string, ide
     if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     const records = await dogRecords(env, dog);
     if (client[2]) return download(env, identity, records.find(object => object.customMetadata?.recordId === client[2]));
-    return json({ records: records.map(describe) });
+    return json({ records: records.map(describe), maxBytes: maxBytes(env), uploadsOpen: Boolean(env.CLOUDMERSIVE_API_KEY) });
   }
   const staff = path.match(/^\/api\/admin\/vet-records(?:\/([a-f0-9-]{36}))?$/);
   if (staff) {

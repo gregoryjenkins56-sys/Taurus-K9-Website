@@ -57,6 +57,8 @@
       "triggers": { "crons": ["*/5 * * * *"] },
       "vars": {
         "APP_ENV": "preview",
+        // Match the virus scanner plan: 3500000 on the free plan, up to 15728640 on a paid plan.
+        "VET_SCAN_MAX_BYTES": "3500000",
         "HUBSPOT_SYNC_ENABLED": "false",
         "APP_ORIGIN": "https://taurus-k9-webstuff.taurusk9tx.workers.dev",
         "AUTH_ISSUER": "https://dev-an352s76u7pyqmzz.us.auth0.com/",

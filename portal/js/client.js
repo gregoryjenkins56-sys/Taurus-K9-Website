@@ -120,7 +120,27 @@ async function reviewAgreement(agreementId) {
 const recordTypes = [['VACCINATION', 'Vaccination record'], ['RABIES', 'Rabies certificate'], ['BORDETELLA', 'Bordetella (kennel cough)'],
   ['HEARTWORM', 'Heartworm test'], ['SPAY-NEUTER', 'Spay / neuter'], ['MEDICAL', 'Medical history or medication'], ['OTHER', 'Other']];
 const maxRecordFiles = 6;
-const maxRecordBytes = 15 * 1024 * 1024;
+const megabytes = bytes => `${Math.floor(bytes / 100000) / 10} MB`;
+// Phone photos are often over the scanner's limit, so oversized ones are resized before upload.
+async function fitPhoto(file, limit) {
+  if (file.size <= limit || !['image/jpeg', 'image/png'].includes(file.type)) return file;
+  try {
+    const image = await createImageBitmap(file);
+    const scale = Math.min(1, 3000 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    return blob ? new File([blob], file.name, { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+}
+const recordFile = (record, href) => record.scanned ? el('a', { href, download: '' }, record.fileName)
+  : `${record.fileName} (not virus scanned, download blocked)`;
 const recordTypeName = type => (recordTypes.find(([value]) => value === type) || ['', 'Other'])[1];
 const recordDate = value => new Date(value).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 function select(label, name, options) {
@@ -136,13 +156,13 @@ async function sendRecord(dogId, type, file) {
   const data = await response.json();
   if (!response.ok) throw new ApiError(response.status, data.error || 'The file could not be uploaded.');
 }
-function recordUploader(dogs, refresh) {
+function recordUploader(dogs, maxBytes, refresh) {
   const files = el('input', { name: 'files', type: 'file', multiple: '', required: '', accept: '.pdf,.jpg,.jpeg,.png,.heic,.heif', 'aria-describedby': 'record-file-help' });
   const button = el('button', { type: 'submit' }, 'Upload records');
   const result = el('div', { role: 'status' });
   const form = el('form', { method: 'post', action: '/api/unavailable' },
     select('Dog', 'dog', dogs.map(dog => [dog.id, dog.name])), select('Record type', 'type', recordTypes),
-    el('label', {}, 'Files', files), el('p', { class: 'help', id: 'record-file-help' }, 'PDF, JPG, PNG or HEIC. Up to 6 files, 15 MB each.'), button, result);
+    el('label', {}, 'Files', files), el('p', { class: 'help', id: 'record-file-help' }, `PDF, JPG, PNG or HEIC. Up to 6 files, ${megabytes(maxBytes)} each. Large JPG and PNG photos are resized for you. Every file is virus scanned before it is saved.`), button, result);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const chosen = [...files.files];
@@ -150,13 +170,14 @@ function recordUploader(dogs, refresh) {
     const { dog, type } = Object.fromEntries(new FormData(form));
     const failures = [];
     button.disabled = true;
-    for (const [index, file] of chosen.entries()) {
-      result.textContent = `Uploading ${index + 1} of ${chosen.length}...`;
+    for (const [index, original] of chosen.entries()) {
+      result.textContent = `Uploading and scanning ${index + 1} of ${chosen.length}...`;
       try {
-        if (file.size > maxRecordBytes) throw new ApiError(413, 'Each file must be 15 MB or smaller.');
+        const file = await fitPhoto(original, maxBytes);
+        if (file.size > maxBytes) throw new ApiError(413, `Each file must be ${megabytes(maxBytes)} or smaller.`);
         await sendRecord(dog, type, file);
       } catch (error) {
-        failures.push(`${file.name}: ${error instanceof ApiError ? error.message : 'Upload failed. Check your connection and try again.'}`);
+        failures.push(`${original.name}: ${error instanceof ApiError ? error.message : 'Upload failed. Check your connection and try again.'}`);
       }
     }
     const saved = chosen.length - failures.length;
@@ -178,21 +199,22 @@ async function recordsPage(household) {
       const groups = await Promise.all(dogs.map(async dog => ({ dog, records: (await api(`/api/dogs/${dog.id}/records`)).records })));
       list.replaceChildren(...groups.map(({ dog, records }) => records.length
         ? table(`${dog.name}'s records`, ['Uploaded', 'Type', 'File'], records.map(record => [recordDate(record.uploadedAt), recordTypeName(record.type),
-          el('a', { href: `/api/dogs/${dog.id}/records/${record.id}`, download: '' }, record.fileName)]))
+          recordFile(record, `/api/dogs/${dog.id}/records/${record.id}`)]))
         : notice(`No records uploaded for ${dog.name} yet.`)));
     } catch (error) {
       list.replaceChildren(notice(error instanceof ApiError ? error.message : 'Your records could not be loaded. Refresh to try again.'));
     }
   };
+  const { maxBytes, uploadsOpen } = await api(`/api/dogs/${dogs[0].id}/records`);
   await refresh();
-  return [card('Upload vet records', recordUploader(dogs, refresh)), list];
+  return [uploadsOpen ? card('Upload vet records', recordUploader(dogs, maxBytes, refresh)) : notice('Uploads are not open yet. Contact Taurus K9 if you need to send records.'), list];
 }
 async function staffRecordsPage() {
   const { folder, records } = await api('/api/admin/vet-records');
   const byDog = Map.groupBy(records, record => record.dog);
   return [notice(`Folder: ${folder}`),
     ...(records.length ? [...byDog.keys()].sort().map(dog => table(dog, ['Uploaded', 'Type', 'File'], byDog.get(dog).map(record =>
-      [recordDate(record.uploadedAt), recordTypeName(record.type), el('a', { href: `/api/admin/vet-records/${record.id}`, download: '' }, record.fileName)])))
+      [recordDate(record.uploadedAt), recordTypeName(record.type), recordFile(record, `/api/admin/vet-records/${record.id}`)])))
       : [notice('No vet records uploaded yet.')])];
 }
 

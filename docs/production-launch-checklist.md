@@ -21,8 +21,9 @@ here because individual test results/configuration evidence were not supplied.
 ## Private records (Phase 3)
 
 - [ ] Authenticated uploads with random keys, size/extension/MIME/signature checks.
-- [ ] Quarantine and real malware scanning; missing scan configuration fails closed.
-- [ ] Unvalidated files cannot be downloaded normally.
+- [ ] Real malware scanning before storage; missing scan configuration fails closed.
+  Implemented; verify the live scanner key with a clean file and the EICAR test.
+- [x] Unvalidated files cannot be downloaded normally.
 - [ ] Review approval/rejection reason, replacements, expiration, and retention.
 - [ ] Authorized private downloads with safe attachment behavior.
 
