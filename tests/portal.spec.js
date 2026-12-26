@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 async function authenticatedPortal(page, { enabled = true, empty = false, unauthorized = false, forbiddenAgreement = false, agreements, completedDocuments = [] } = {}) {
   const assets = new Map([
-    ['/portal/', ['../portal/index.html', 'text/html']],
+    ['/portal/', ['../portal/app.html', 'text/html']],
     ['/portal/js/client.js', ['../portal/js/client.js', 'text/javascript']],
     ['/portal/css/portal.css', ['../portal/css/portal.css', 'text/css']],
     ['/portal/css/adobe.css', ['../portal/css/adobe.css', 'text/css']]
