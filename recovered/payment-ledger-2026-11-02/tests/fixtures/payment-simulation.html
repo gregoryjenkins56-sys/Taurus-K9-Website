@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Local payment simulation | Taurus K9</title>
+  <link rel="stylesheet" href="/tests/fixtures/payment-simulation.css">
+  <script type="module" src="/tests/fixtures/payment-simulation.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to simulation</a>
+  <header>
+    <a href="/" class="brand">Taurus K9 / Local preview</a>
+    <span class="mock-badge">MOCK ONLY</span>
+  </header>
+  <main id="main" tabindex="-1" aria-busy="true">
+    <aside class="safety-note" aria-label="Safety notice"><strong>No real payment processing</strong><span>Synthetic account and obligation. No provider, checkout, customer, CRM, or network connection.</span></aside>
+    <p class="eyebrow">LOCAL PAYMENT WORKFLOW</p>
+    <h1>Payment status simulation</h1>
+    <p class="lede">Test how a client payment timeline could appear. These controls create synthetic events only.</p>
+    <p class="formula-note">Illustrative arithmetic only. Financial formulas are unapproved; no displayed balance is collectible or applied to a real customer.</p>
+    <div id="payment-status" role="status" aria-live="polite">Loading synthetic obligation…</div>
+    <section id="payment-summary" aria-labelledby="summary-title"></section>
+    <section class="mock-controls" aria-labelledby="attempt-title">
+      <p class="eyebrow">STRIPE CANDIDATE / MOCK ADAPTER</p>
+      <h2 id="attempt-title">Create a mock attempt</h2>
+      <label for="payment-method">Payment method identity</label>
+      <select id="payment-method">
+        <option value="card">Card</option>
+        <option value="cash_app_pay">Cash App Pay</option>
+      </select>
+      <label for="failure-reason">Structured failure reason</label>
+      <select id="failure-reason">
+        <option value="payment_method_declined">Payment method declined</option>
+        <option value="customer_cancelled">Customer cancelled</option>
+        <option value="provider_error">Provider error</option>
+        <option value="unknown">Unknown</option>
+      </select>
+      <div class="actions payment-stages">
+        <button id="create-deposit" type="button" disabled>Create mock deposit</button>
+        <button id="create-balance" type="button" disabled>Create mock remaining-balance payment</button>
+      </div>
+      <div id="attempt-actions" hidden>
+        <p id="attempt-label"></p>
+        <div class="actions">
+          <button data-payment-event="payment.pending" type="button">Simulate pending</button>
+          <button data-payment-event="payment.succeeded" type="button">Simulate success</button>
+          <button data-payment-event="payment.failed" type="button">Simulate failure</button>
+        </div>
+      </div>
+    </section>
+    <section class="mock-controls" aria-labelledby="adjustment-title">
+      <p class="eyebrow">SYNTHETIC EXCEPTIONS</p>
+      <h2 id="adjustment-title">Refunds, disputes, and adjustments</h2>
+      <label for="receipt">Original successful receipt</label>
+      <select id="receipt"></select>
+      <label for="event-amount">Amount in USD minor units</label>
+      <input id="event-amount" type="number" min="1" step="1" value="10000">
+      <label for="refund-reason">Structured refund reason</label>
+      <select id="refund-reason">
+        <option value="customer_request">Customer request</option>
+        <option value="service_cancelled">Service cancelled</option>
+        <option value="duplicate_payment">Duplicate payment</option>
+        <option value="other_approved">Other approved</option>
+      </select>
+      <div class="actions">
+        <button id="refund" type="button">Simulate refund</button>
+        <label for="dispute-reason">Structured dispute reason</label>
+        <select id="dispute-reason">
+          <option value="fraudulent">Fraudulent</option>
+          <option value="product_not_received">Service not received</option>
+          <option value="product_unacceptable">Service unacceptable</option>
+          <option value="duplicate">Duplicate</option>
+          <option value="other">Other</option>
+        </select>
+        <button id="dispute" type="button">Simulate dispute</button>
+      </div>
+      <label for="adjustment-reason">Structured contractual adjustment reason</label>
+      <select id="adjustment-reason">
+        <option value="contract_amendment">Contract amendment</option>
+        <option value="service_cancelled">Service cancelled</option>
+        <option value="approved_goodwill">Approved goodwill</option>
+      </select>
+      <label for="adjustment-approval">Mock staff approval marker</label>
+      <input id="adjustment-approval" value="mock_approved_by_synthetic_staff" readonly>
+      <div class="actions">
+        <button id="credit" type="button">Simulate approved contractual credit</button>
+        <button id="cancel" type="button">Simulate approved cancellation</button>
+      </div>
+    </section>
+    <section class="mock-controls" aria-labelledby="crm-title">
+      <p class="eyebrow">NO HUBSPOT CONNECTION</p>
+      <h2 id="crm-title">Mock CRM outbox</h2>
+      <p>Simulate a sync retry or local completion. No HubSpot property or record is written.</p>
+      <div class="actions">
+        <button id="sync-fail" type="button">Simulate sync failure</button>
+        <button id="sync-success" type="button">Simulate mock sync completion</button>
+        <button id="sync-recovery" type="button">Simulate interrupted worker and stale-lease recovery</button>
+      </div>
+    </section>
+    <section class="history" aria-labelledby="history-title">
+      <h2 id="history-title">Synthetic event and transaction history</h2>
+      <div id="history-content"></div>
+    </section>
+    <p class="reset-note">All state exists only in this preview process's in-memory SQLite database. Restart the preview to clear it.</p>
+  </main>
+  <footer>Simulation only / Not connected to Stripe, Shopify, HubSpot, or any customer account.</footer>
+</body>
+</html>
