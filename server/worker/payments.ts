@@ -131,8 +131,8 @@ export async function paymentRoutes(request: Request, env: Env, path: string, id
   const keyed = env as PaymentsEnv;
   if (path === '/api/admin/billing-links') {
     requireStaff(identity, true);
-    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Payments are not configured. Add the Stripe key first.');
+    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     const { results: households } = await env.DB.prepare(
       `SELECT h.id, h.contact_name AS contactName, h.phone, h.city, l.stripe_customer_id AS stripeCustomerId
        FROM households h LEFT JOIN stripe_customer_links l ON l.household_id = h.id
@@ -173,8 +173,8 @@ export async function paymentRoutes(request: Request, env: Env, path: string, id
     throw new HttpError(405, 'Method not allowed.');
   }
   if (path !== '/api/payments') return null;
-  if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
   if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Payments are not configured. Contact Taurus K9.');
+  if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT l.stripe_customer_id AS customer FROM stripe_customer_links l
      JOIN memberships m ON m.household_id = l.household_id WHERE m.user_id = ? LIMIT 5`
