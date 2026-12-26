@@ -9,6 +9,7 @@ interface StripeInvoice {
   hosted_invoice_url: string | null; status_transitions?: { paid_at: number | null };
   lines?: { data?: { description?: string | null }[] };
 }
+interface StripeCustomer { id: string; name: string | null; email: string | null; phone: string | null }
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 const customerPattern = /^cus_[A-Za-z0-9]{6,60}$/;
@@ -25,6 +26,26 @@ async function stripeInvoices(env: PaymentsEnv, customer: string) {
   }
   const body = await response.json() as { data?: StripeInvoice[] };
   return body.data ?? [];
+}
+
+async function stripeCustomers(env: PaymentsEnv) {
+  const customers: StripeCustomer[] = [];
+  let after = '';
+  for (let page = 0; page < 5; page++) {
+    const params = new URLSearchParams({ limit: '100' });
+    if (after) params.set('starting_after', after);
+    const response = await fetch(`https://api.stripe.com/v1/customers?${params}`, { headers: { authorization: `Bearer ${env.STRIPE_KEY}` }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) {
+      console.error('stripe_customer_request_failed', { status: response.status });
+      throw new HttpError(502, 'Stripe customers could not be loaded. Please try again later.');
+    }
+    const body = await response.json() as { data?: StripeCustomer[]; has_more?: boolean };
+    const data = body.data ?? [];
+    customers.push(...data.map(customer => ({ id: customer.id, name: customer.name, email: customer.email, phone: customer.phone })));
+    if (!body.has_more || !data.length) break;
+    after = data[data.length - 1].id;
+  }
+  return customers;
 }
 
 function present(invoice: StripeInvoice) {
@@ -49,6 +70,17 @@ function present(invoice: StripeInvoice) {
 
 export async function paymentRoutes(request: Request, env: Env, path: string, identity: Identity, input: Input): Promise<Response | null> {
   const keyed = env as PaymentsEnv;
+  if (path === '/api/admin/billing-links') {
+    requireStaff(identity, true);
+    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Payments are not configured. Add the Stripe key first.');
+    const { results: households } = await env.DB.prepare(
+      `SELECT h.id, h.contact_name AS contactName, h.phone, h.city, l.stripe_customer_id AS stripeCustomerId
+       FROM households h LEFT JOIN stripe_customer_links l ON l.household_id = h.id
+       ORDER BY h.created_at DESC, h.id LIMIT 200`
+    ).all();
+    return json({ households, customers: await stripeCustomers(keyed), limit: 200 });
+  }
   if (path === '/api/admin/stripe-links') {
     requireStaff(identity, true);
     if (request.method === 'GET') {
@@ -80,8 +112,8 @@ export async function paymentRoutes(request: Request, env: Env, path: string, id
     throw new HttpError(405, 'Method not allowed.');
   }
   if (path !== '/api/payments') return null;
-  if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Payments are not configured. Contact Taurus K9.');
   if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+  if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Payments are not configured. Contact Taurus K9.');
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT l.stripe_customer_id AS customer FROM stripe_customer_links l
      JOIN memberships m ON m.household_id = l.household_id WHERE m.user_id = ? LIMIT 5`
