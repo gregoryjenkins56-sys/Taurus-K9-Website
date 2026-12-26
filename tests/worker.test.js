@@ -606,6 +606,12 @@ test('unconfigured integrations never return demo data or successful operations'
   assert.equal(response.status, 503);
   assert.match((await response.json()).error, /not configured/);
 });
+test('configured payments reject unsupported mutations', async () => {
+  const response = await request('/api/payments', 'client-a', {
+    method: 'POST', body: '{}', headers: { origin, 'x-csrf-token': sessions['client-a'].csrf }
+  }, { ...env, STRIPE_KEY: 'test-only-key' });
+  assert.equal(response.status, 405);
+});
 test('rate limits are database-backed, and security headers prevent protected caching/framing', async () => {
   const originalNow = Date.now;
   Date.now = () => 1_800_000_000_000;
