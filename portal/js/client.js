@@ -240,10 +240,19 @@ async function paymentsPage() {
 
 const digits = value => String(value || '').replace(/\D/g, '').slice(-10);
 const sameText = (left, right) => !!left && !!right && left.trim().toLowerCase() === right.trim().toLowerCase();
+const words = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
 function suggestCustomer(household, customers) {
   const phone = digits(household.phone);
-  return customers.find(customer => phone.length === 10 && digits(customer.phone) === phone)
-    || customers.find(customer => sameText(customer.name, household.contactName)) || null;
+  const byPhone = phone.length === 10 ? customers.find(customer => digits(customer.phone) === phone) : null;
+  if (byPhone) return { customer: byPhone, reason: 'phone' };
+  const byName = customers.find(customer => sameText(customer.name, household.contactName));
+  if (byName) return { customer: byName, reason: 'name' };
+  const needed = words(household.contactName);
+  const byDeal = needed.length > 1 ? customers.find(customer => customer.deals.some(deal => {
+    const have = words(deal);
+    return needed.every(word => have.includes(word));
+  })) : null;
+  return byDeal ? { customer: byDeal, reason: 'HubSpot deal name' } : null;
 }
 async function billingPage() {
   let data;
@@ -259,9 +268,10 @@ async function billingPage() {
     const suggestion = household.stripeCustomerId ? null : suggestCustomer(household, customers);
     const choice = el('select', { 'aria-label': `Stripe customer for ${household.contactName}` },
       el('option', { value: '' }, 'Choose a Stripe customer'),
-      customers.map(customer => el('option', { value: customer.id }, `${customer.name || 'No name'} (${customer.email || 'no email'})`)));
-    choice.value = household.stripeCustomerId || (suggestion ? suggestion.id : '');
-    const status = el('span', { role: 'status' }, household.stripeCustomerId ? 'Linked' : suggestion ? 'Suggested match' : 'Not linked');
+      customers.map(customer => el('option', { value: customer.id },
+        `${customer.name || 'No name'} (${customer.email || 'no email'})${customer.deals.length ? ` - Deals: ${customer.deals.join('; ')}` : ''}`)));
+    choice.value = household.stripeCustomerId || (suggestion ? suggestion.customer.id : '');
+    const status = el('span', { role: 'status' }, household.stripeCustomerId ? 'Linked' : suggestion ? `Suggested match (${suggestion.reason})` : 'Not linked');
     const button = el('button', { type: 'button' }, 'Save link');
     button.addEventListener('click', async () => {
       if (!choice.value) { status.textContent = 'Choose a customer first.'; return; }
@@ -276,7 +286,7 @@ async function billingPage() {
     });
     return [household.contactName, household.phone || '', household.city || '', choice, el('span', {}, status, ' ', button)];
   });
-  return [notice('Pick the Stripe customer for each household. Suggestions match on phone number or name, so confirm each one before saving. Clients only see invoices for the customer linked here.'),
+  return [notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name, and each dropdown option lists that customer\'s HubSpot deals. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
     table('Households', ['Household', 'Phone', 'City', 'Stripe customer', 'Status'], rows)];
 }
 

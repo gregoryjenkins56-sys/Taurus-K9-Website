@@ -48,6 +48,65 @@ async function stripeCustomers(env: PaymentsEnv) {
   return customers;
 }
 
+async function hubspotPost<T>(token: string, url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`hubspot_http_${response.status}`);
+  }
+  return await response.json() as T;
+}
+
+// Deal names are only a hint for staff matching households to Stripe customers; any failure returns no hints.
+async function hubspotDeals(env: PaymentsEnv, customerIds: string[]): Promise<Record<string, string[]>> {
+  const token = env.HUBSPOT_ACCESS_TOKEN?.trim();
+  if (!token || !customerIds.length) return {};
+  try {
+    const contacts = new Map<string, string>();
+    for (let index = 0; index < customerIds.length; index += 100) {
+      const found = await hubspotPost<{ results?: { id: string; properties: { stripe_customer_id?: string } }[] }>(
+        token, 'https://api.hubapi.com/crm/v3/objects/contacts/search', {
+          filterGroups: [{ filters: [{ propertyName: 'stripe_customer_id', operator: 'IN', values: customerIds.slice(index, index + 100) }] }],
+          properties: ['stripe_customer_id'],
+          limit: 100
+        });
+      for (const contact of found.results ?? []) {
+        if (contact.properties.stripe_customer_id) contacts.set(String(contact.id), contact.properties.stripe_customer_id);
+      }
+    }
+    if (!contacts.size) return {};
+    const links = await hubspotPost<{ results?: { from: { id: string | number }; to?: { toObjectId: string | number }[] }[] }>(
+      token, 'https://api.hubapi.com/crm/v4/associations/contacts/deals/batch/read', { inputs: [...contacts.keys()].map(id => ({ id })) });
+    const dealsByContact = new Map<string, string[]>();
+    for (const link of links.results ?? []) dealsByContact.set(String(link.from.id), (link.to ?? []).map(target => String(target.toObjectId)));
+    const dealIds = [...new Set([...dealsByContact.values()].flat())];
+    const names = new Map<string, string>();
+    for (let index = 0; index < dealIds.length; index += 100) {
+      const batch = await hubspotPost<{ results?: { id: string; properties: { dealname?: string } }[] }>(
+        token, 'https://api.hubapi.com/crm/v3/objects/deals/batch/read', {
+          properties: ['dealname'],
+          inputs: dealIds.slice(index, index + 100).map(id => ({ id }))
+        });
+      for (const deal of batch.results ?? []) if (deal.properties.dealname) names.set(String(deal.id), deal.properties.dealname.slice(0, 120));
+    }
+    const result: Record<string, string[]> = {};
+    for (const [contact, customer] of contacts) {
+      const list = (dealsByContact.get(contact) ?? []).map(id => names.get(id)).filter((name): name is string => !!name);
+      if (list.length) result[customer] = [...(result[customer] ?? []), ...list].slice(0, 5);
+    }
+    return result;
+  } catch (error) {
+    console.error('hubspot_deal_lookup_failed', { reason: error instanceof Error ? error.message : 'unknown' });
+    return {};
+  }
+}
+
 function present(invoice: StripeInvoice) {
   const link = invoice.hosted_invoice_url ?? '';
   const safeLink = link.startsWith('https://invoice.stripe.com/') ? link : null;
@@ -79,7 +138,9 @@ export async function paymentRoutes(request: Request, env: Env, path: string, id
        FROM households h LEFT JOIN stripe_customer_links l ON l.household_id = h.id
        ORDER BY h.created_at DESC, h.id LIMIT 200`
     ).all();
-    return json({ households, customers: await stripeCustomers(keyed), limit: 200 });
+    const customers = await stripeCustomers(keyed);
+    const deals = await hubspotDeals(keyed, customers.map(customer => customer.id));
+    return json({ households, customers: customers.map(customer => ({ ...customer, deals: deals[customer.id] ?? [] })), limit: 200 });
   }
   if (path === '/api/admin/stripe-links') {
     requireStaff(identity, true);
