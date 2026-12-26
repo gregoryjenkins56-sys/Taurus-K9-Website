@@ -238,6 +238,58 @@ async function paymentsPage() {
   ])), el('p', { class: 'portal-footnote' }, 'Payments are processed securely by Stripe. Only invoices for your account are shown.')];
 }
 
+const digits = value => String(value || '').replace(/\D/g, '').slice(-10);
+const sameText = (left, right) => !!left && !!right && left.trim().toLowerCase() === right.trim().toLowerCase();
+const words = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+function suggestCustomer(household, customers) {
+  const phone = digits(household.phone);
+  const byPhone = phone.length === 10 ? customers.find(customer => digits(customer.phone) === phone) : null;
+  if (byPhone) return { customer: byPhone, reason: 'phone' };
+  const byName = customers.find(customer => sameText(customer.name, household.contactName));
+  if (byName) return { customer: byName, reason: 'name' };
+  const needed = words(household.contactName);
+  const byDeal = needed.length > 1 ? customers.find(customer => customer.deals.some(deal => {
+    const have = words(deal);
+    return needed.every(word => have.includes(word));
+  })) : null;
+  return byDeal ? { customer: byDeal, reason: 'HubSpot deal name' } : null;
+}
+async function billingPage() {
+  let data;
+  try {
+    data = await api('/api/admin/billing-links');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 503) return [notice('Add the STRIPE_KEY secret to turn on billing links.')];
+    throw error;
+  }
+  const { households, customers } = data;
+  if (!households.length) return [notice('No client households yet.')];
+  const rows = households.map(household => {
+    const suggestion = household.stripeCustomerId ? null : suggestCustomer(household, customers);
+    const choice = el('select', { 'aria-label': `Stripe customer for ${household.contactName}` },
+      el('option', { value: '' }, 'Choose a Stripe customer'),
+      customers.map(customer => el('option', { value: customer.id },
+        `${customer.name || 'No name'} (${customer.email || 'no email'})${customer.deals.length ? ` - Deals: ${customer.deals.join('; ')}` : ''}`)));
+    choice.value = household.stripeCustomerId || (suggestion ? suggestion.customer.id : '');
+    const status = el('span', { role: 'status' }, household.stripeCustomerId ? 'Linked' : suggestion ? `Suggested match (${suggestion.reason})` : 'Not linked');
+    const button = el('button', { type: 'button' }, 'Save link');
+    button.addEventListener('click', async () => {
+      if (!choice.value) { status.textContent = 'Choose a customer first.'; return; }
+      button.disabled = true;
+      status.textContent = 'Saving...';
+      try {
+        await api('/api/admin/stripe-links', 'POST', { householdId: household.id, stripeCustomerId: choice.value });
+        status.textContent = 'Linked';
+      } catch (error) {
+        status.textContent = error instanceof ApiError ? error.message : 'Unable to save. Please try again.';
+      } finally { button.disabled = false; }
+    });
+    return [household.contactName, household.phone || '', household.city || '', choice, el('span', {}, status, ' ', button)];
+  });
+  return [notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name, and each dropdown option lists that customer\'s HubSpot deals. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
+    table('Households', ['Household', 'Phone', 'City', 'Stripe customer', 'Status'], rows)];
+}
+
 const routes = {
   '/dashboard': { title: 'Your dashboard', async view(household) {
     const data = household ? await api(`/api/households/${household.id}/dogs`) : { dogs: [] };
@@ -291,6 +343,7 @@ const routes = {
     return [notice('Showing up to 100 households. Clients create their own account and household when they first sign in; staff roles are assigned only by the database operator.'),
       clients.length ? table('Client households', ['Contact name', 'Phone', 'City'], clients.map(row => [row.contact_name, row.phone, row.city])) : notice('No client households yet.')];
   } },
+  '/admin/billing': { title: 'Billing links', role: 'admin', view: billingPage },
   '/admin/vet-records': { title: 'Client vet records', role: 'reviewer', view: staffRecordsPage },
   '/admin/audit': { title: 'Audit history', role: 'admin', async view() {
     const { events } = await api('/api/admin/audit');
