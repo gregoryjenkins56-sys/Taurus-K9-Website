@@ -218,6 +218,26 @@ async function staffRecordsPage() {
       : [notice('No vet records uploaded yet.')])];
 }
 
+const money = (minor, currency) => new Intl.NumberFormat('en-US', { style: 'currency', currency: (currency || 'usd').toUpperCase() }).format(minor / 100);
+const invoiceStatuses = { open: 'Payment due', paid: 'Paid', uncollectible: 'Past due' };
+async function paymentsPage() {
+  let data;
+  try {
+    data = await api('/api/payments');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 503) return unavailable();
+    throw error;
+  }
+  if (!data.linked) return [notice('Your account is not linked to a billing record yet. Contact Taurus K9 if you expect to see an invoice here.')];
+  if (!data.invoices.length) return [notice('No invoices yet. Invoices appear here once Taurus K9 sends them.')];
+  return [table('Invoices', ['Date', 'Invoice', 'Description', 'Amount', 'Status', 'Action'], data.invoices.map(invoice => [
+    recordDate(invoice.createdAt), invoice.number || invoice.id, invoice.description, money(invoice.totalMinor, invoice.currency),
+    invoiceStatuses[invoice.status] || invoice.status,
+    invoice.payUrl ? el('a', { href: invoice.payUrl, rel: 'noopener noreferrer' }, 'Pay now')
+      : invoice.receiptUrl ? el('a', { href: invoice.receiptUrl, rel: 'noopener noreferrer' }, 'View receipt') : ''
+  ])), el('p', { class: 'portal-footnote' }, 'Payments are processed securely by Stripe. Only invoices for your account are shown.')];
+}
+
 const routes = {
   '/dashboard': { title: 'Your dashboard', async view(household) {
     const data = household ? await api(`/api/households/${household.id}/dogs`) : { dogs: [] };
@@ -236,7 +256,7 @@ const routes = {
         card('My Agreement', link('/agreement', 'Review your assigned agreements')),
         card('Veterinary Records', link('/records', 'Upload and view vet records')),
         card('Completed Documents', link('/documents', 'View completed agreement records')),
-        ...['Payments'].map(title => card(title, el('span', { class: 'status status-unavailable' }, 'Unavailable')))),
+        card('Payments', link('/payments', 'View invoices and payments'))),
       notice('Training readiness is unavailable until records, agreements, and payments have verified backend workflows.')];
   } },
   '/profile': { title: 'Owner information', async view(household) {
@@ -264,7 +284,7 @@ const routes = {
   } },
   '/records': { title: 'Veterinary Records', view: recordsPage },
   '/agreement': { title: 'My Agreement', view: () => agreementsPage() },
-  '/payments': { title: 'Payments', view: unavailable },
+  '/payments': { title: 'Payments', view: paymentsPage },
   '/documents': { title: 'Completed Documents', view: () => agreementsPage(true) },
   '/admin/clients': { title: 'Client directory', role: 'admin', async view() {
     const { clients } = await api('/api/admin/clients');
