@@ -36,7 +36,7 @@ function unlinkedTable(clients, links) {
   if (!missing.length) return section('Billing links', notice('Every household shown has a Stripe link.'));
   return section('Households without a Stripe link',
     table(`Showing ${Math.min(10, missing.length)} of ${missing.length}`, ['Household', 'Phone', 'City', 'Action'],
-      missing.slice(0, 10).map(client => [client.contact_name, client.phone || '', client.city || '', el('a', { href: '/portal/#/admin/billing' }, 'Link in Billing links')])));
+      missing.slice(0, 10).map(client => [client.contact_name, client.phone || '', client.city || '', el('a', { href: '/portal/app.html#/admin/billing' }, 'Link in Billing links')])));
 }
 
 function vetTable(vet) {
@@ -61,7 +61,7 @@ async function render() {
   const role = account.user.role;
   const heading = el('h1', {}, 'Staff tools');
   if (!role) {
-    main.replaceChildren(heading, notice('Staff access is required. Return to your client dashboard.'), el('a', { class: 'button', href: 'dashboard.html' }, 'My dashboard'));
+    main.replaceChildren(heading, notice('Staff access is required. Return to your client dashboard.'), el('a', { class: 'button', href: './' }, 'My dashboard'));
     main.setAttribute('aria-busy', 'false');
     return;
   }
@@ -72,8 +72,8 @@ async function render() {
     admin ? attempt(() => api('/api/admin/audit')) : null,
     attempt(() => api('/api/admin/vet-records'))
   ]);
-  const shortcuts = [['/portal/#/admin/vet-records', 'Client vet records'],
-    ...(admin ? [['/portal/#/admin/clients', 'Client directory'], ['/portal/#/admin/billing', 'Billing links'], ['/portal/#/admin/audit', 'Audit history']] : [])];
+  const shortcuts = [['/portal/app.html#/admin/vet-records', 'Client vet records'],
+    ...(admin ? [['/portal/app.html#/admin/clients', 'Client directory'], ['/portal/app.html#/admin/billing', 'Billing links'], ['/portal/app.html#/admin/audit', 'Audit history']] : [])];
   main.replaceChildren(
     heading,
     el('p', { class: 'muted' }, `Signed in as ${account.user.name} (${role}).`),

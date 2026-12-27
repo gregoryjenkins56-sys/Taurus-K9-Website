@@ -6,11 +6,11 @@ const picker = document.getElementById('household');
 const pickerLabel = document.querySelector('label[for="household"]');
 const invoiceStatuses = { open: 'Payment due', paid: 'Paid', uncollectible: 'Past due' };
 const quickLinks = [
-  ['/portal/#/dogs', 'Manage dogs'],
-  ['/portal/#/records', 'Vet records'],
-  ['/portal/#/agreement', 'My agreement'],
-  ['/portal/#/payments', 'Invoices and payments'],
-  ['/portal/#/profile', 'Owner information']
+  ['/portal/app.html#/dogs', 'Manage dogs'],
+  ['/portal/app.html#/records', 'Vet records'],
+  ['/portal/app.html#/agreement', 'My agreement'],
+  ['/portal/app.html#/payments', 'Invoices and payments'],
+  ['/portal/app.html#/profile', 'Owner information']
 ];
 let account;
 
