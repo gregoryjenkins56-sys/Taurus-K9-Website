@@ -31,14 +31,14 @@ const navGroups = [
   [
     { path: '/today', label: 'Today', icon: 'calendar', roles: ['admin', 'reviewer'] },
     { path: '/clients', label: 'Clients & Households', icon: 'users', roles: ['admin'] },
-    { path: '/dogs', label: 'Dogs in Program', icon: 'paw', roles: ['admin'], soon: true },
+    { path: '/dogs', label: 'Dogs in Program', icon: 'paw', roles: ['admin'] },
     { path: '/training-log', label: 'Training Log', icon: 'clipboard', roles: ['admin'], soon: true },
     { path: '/schedule', label: 'Schedule', icon: 'calendar', roles: ['admin'], soon: true },
     { path: '/vet-records', label: 'Vet Records', icon: 'plus', roles: ['admin', 'reviewer'] }
   ],
   [{ path: '/billing-links', label: 'Billing Links', icon: 'link', roles: ['admin'] }],
   [
-    { path: '/leads', label: 'Leads', icon: 'chat', roles: ['admin'], soon: true },
+    { path: '/leads', label: 'Leads', icon: 'chat', roles: ['admin'] },
     { path: '/reports', label: 'Reports', icon: 'chart', roles: ['admin'], soon: true },
     { path: '/audit', label: 'Audit History', icon: 'shield', roles: ['admin'] },
     { path: '/settings', label: 'Settings', icon: 'gear', roles: ['admin'], soon: true }
@@ -69,11 +69,17 @@ const panel = (title, name, ...children) => el('section', { class: 's-panel' }, 
 const linkedPanel = (title, name, href, linkText, ...children) => el('section', { class: 's-panel' },
   el('div', { class: 's-panel-head' }, el('h2', {}, icon(name), title), el('a', { href }, linkText)), ...children);
 
-function todayTiles(admin, clients, links, vet, households, linked) {
-  const tiles = [
-    tile('paw', 'gold', 'Dogs in board & train', dash, 'Starts after data import'),
-    tile('chat', 'blue', 'New leads', dash, 'Starts after data import')
-  ];
+function opsTiles(ops) {
+  if (!ops) return [tile('paw', 'gold', 'Dogs in board & train', dash, 'Admin only'), tile('chat', 'blue', 'Open leads', dash, 'Admin only')];
+  if (ops.error) return [tile('paw', 'gold', 'Dogs in board & train', dash, 'Could not be loaded'), tile('chat', 'blue', 'Open leads', dash, 'Could not be loaded')];
+  const { pipeline, leads } = ops.data;
+  const dogs = pipeline.intake.length + pipeline.training.length + pipeline.ready.length;
+  return [tile('paw', 'gold', 'Dogs in board & train', String(dogs), 'Live from HubSpot'),
+    tile('chat', 'blue', 'Open leads', String(leads.length), 'Live from HubSpot')];
+}
+
+function todayTiles(admin, clients, links, vet, households, linked, ops) {
+  const tiles = opsTiles(ops);
   if (admin) {
     tiles.push(clients.error || links.error ? tile('card', 'green', 'Households to link', dash, 'Could not be loaded')
       : tile('card', 'green', 'Households to link', String(households.filter(item => !linked.has(item.id)).length), 'Need a Stripe customer'));
@@ -83,12 +89,23 @@ function todayTiles(admin, clients, links, vet, households, linked) {
   return el('div', { class: 's-tiles' }, ...tiles);
 }
 
-function pipelinePanel() {
+const dealLine = deal => el('p', { class: 's-item' }, el('strong', {}, deal.name), ' ',
+  el('small', {}, deal.updatedAt ? `${deal.stage} \u00b7 updated ${dateText(deal.updatedAt)}` : deal.stage));
+
+function pipelinePanel(ops, full) {
+  if (ops.error) return panel('Dog Pipeline', 'paw', notice(failed(ops)));
+  const { pipeline, pipelineTruncated } = ops.data;
+  const cap = full ? 100 : 6;
   const columns = [['Intake', 'intake'], ['In Training', 'training'], ['Ready for Handoff', 'ready']];
   return panel('Dog Pipeline', 'paw',
-    el('div', { class: 's-columns' }, columns.map(([name, tone]) => el('div', { class: `s-column s-col-${tone}` },
-      el('h3', {}, `${name} (0)`), el('p', { class: 's-empty' }, 'No dogs yet.')))),
-    el('p', { class: 's-hint' }, 'The pipeline fills in after your board & train enrollments and dogs are imported.'));
+    el('div', { class: 's-columns' }, columns.map(([name, tone]) => {
+      const deals = pipeline[tone];
+      return el('div', { class: `s-column s-col-${tone}` },
+        el('h3', {}, `${name} (${deals.length})`),
+        deals.length ? deals.slice(0, cap).map(dealLine) : el('p', { class: 's-empty' }, 'No dogs here.'),
+        deals.length > cap ? el('p', { class: 's-hint' }, `+${deals.length - cap} more`) : null);
+    })),
+    el('p', { class: 's-hint' }, pipelineTruncated ? 'Live from your HubSpot Training Delivery / Ops pipeline. Showing the 100 most recently updated deals.' : 'Live from your HubSpot Training Delivery / Ops pipeline.'));
 }
 
 function dailyUpdatePanel() {
@@ -111,25 +128,39 @@ function billingSnapshot(clients, links, households, linked) {
   return linkedPanel('Billing links', 'card', '#/billing-links', 'View all \u2192', body);
 }
 
-function leadsPanel() {
-  return panel('Leads', 'chat', el('p', { class: 's-empty' }, 'No leads here yet.'),
-    el('p', { class: 's-hint' }, 'Leads connect after your HubSpot data is linked to this console.'));
+function leadsPanel(ops, full) {
+  if (ops.error) return panel('Leads', 'chat', notice(failed(ops)));
+  const { leads, leadsTruncated } = ops.data;
+  const cap = full ? 100 : 6;
+  return panel('Leads', 'chat',
+    leads.length ? leads.slice(0, cap).map(dealLine) : el('p', { class: 's-empty' }, 'No open leads right now.'),
+    leads.length > cap ? el('p', { class: 's-hint' }, `+${leads.length - cap} more`) : null,
+    el('p', { class: 's-hint' }, leadsTruncated ? 'Live from HubSpot: New Inquiry, Contacted and Meeting Scheduled. Showing the 100 most recently updated.' : 'Live from HubSpot: New Inquiry, Contacted and Meeting Scheduled.'));
 }
 
 async function todayView() {
   const admin = account.user.role === 'admin';
-  const [clients, links, vet] = await Promise.all([
+  const [clients, links, vet, ops] = await Promise.all([
     admin ? attempt(() => api('/api/admin/clients')) : null,
     admin ? attempt(() => api('/api/admin/stripe-links')) : null,
-    attempt(() => api('/api/admin/vet-records'))
+    attempt(() => api('/api/admin/vet-records')),
+    admin ? attempt(() => api('/api/admin/operations')) : null
   ]);
   const households = clients && clients.data ? clients.data.clients : [];
   const linked = new Set(links && links.data ? links.data.links.map(link => link.householdId) : []);
   return [
-    todayTiles(admin, clients, links, vet, households, linked),
-    el('div', { class: 's-grid' }, el('div', {}, pipelinePanel()),
-      el('div', {}, dailyUpdatePanel(), admin ? billingSnapshot(clients, links, households, linked) : null, leadsPanel()))
+    todayTiles(admin, clients, links, vet, households, linked, ops),
+    admin ? el('div', { class: 's-grid' }, el('div', {}, pipelinePanel(ops, false)),
+      el('div', {}, dailyUpdatePanel(), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
   ];
+}
+
+async function dogsView() {
+  return [pipelinePanel(await attempt(() => api('/api/admin/operations')), true)];
+}
+
+async function leadsView() {
+  return [leadsPanel(await attempt(() => api('/api/admin/operations')), true)];
 }
 
 async function clientsView() {
@@ -218,7 +249,7 @@ const soonView = item => [el('section', { class: 's-panel' }, el('h2', {}, icon(
   el('p', {}, 'This section turns on after your real client and dog data is imported.'),
   el('p', { class: 's-hint' }, 'Nothing here is sample data, so it stays empty until then.'))];
 
-const views = { '/today': todayView, '/clients': clientsView, '/vet-records': vetView, '/billing-links': billingView, '/audit': auditView };
+const views = { '/today': todayView, '/clients': clientsView, '/dogs': dogsView, '/leads': leadsView, '/vet-records': vetView, '/billing-links': billingView, '/audit': auditView };
 
 function renderNav(role) {
   navBox.replaceChildren(...navGroups.map(group => group.filter(item => item.roles.includes(role)))

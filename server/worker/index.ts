@@ -3,6 +3,7 @@ import type { Env, Identity } from './auth.ts';
 import { agreementRoutes } from './agreements.ts';
 import { enqueueHubspot, hubspotDiagnostics, hubspotEnabled, processHubspot } from './hubspot.ts';
 import { input, json, text } from './http.ts';
+import { operationsRoutes } from './operations.ts';
 import { paymentRoutes } from './payments.ts';
 import { videoApi } from './videos.ts';
 import { recordRoutes } from './records.ts';
@@ -78,6 +79,8 @@ async function api(request: Request, env: Env, path: string) {
   if (recordResponse) return recordResponse;
   const paymentResponse = await paymentRoutes(request, env, path, identity, input);
   if (paymentResponse) return paymentResponse;
+  const operationsResponse = await operationsRoutes(request, env, path, identity);
+  if (operationsResponse) return operationsResponse;
   if (path === '/api/auth/logout' && request.method === 'POST') return logout(request, env, identity);
   if (path === '/api/me' && request.method === 'GET') {
     const { results } = await env.DB.prepare(
