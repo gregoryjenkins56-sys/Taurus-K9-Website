@@ -16,11 +16,15 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', csrf } = {}) {
+export async function api(path, { method = 'GET', csrf, body } = {}) {
+  const headers = {};
+  if (csrf) headers['x-csrf-token'] = csrf;
+  if (body !== undefined) headers['content-type'] = 'application/json';
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
-    headers: csrf ? { 'x-csrf-token': csrf } : {}
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
   });
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, (data && data.error) || 'The request could not be completed.');

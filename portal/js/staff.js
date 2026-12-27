@@ -1,6 +1,10 @@
-import { api, ApiError, attempt, dateText, el, notice, section, signInLinks, stat, table, wireLogout } from './common.js';
+import { api, ApiError, attempt, dateText, el, notice, signInLinks, table, wireLogout } from './common.js';
 
 const main = document.getElementById('content');
+const heading = document.getElementById('s-title');
+const navBox = document.getElementById('s-nav');
+const userChip = document.getElementById('s-user');
+const clockChip = document.getElementById('s-clock');
 const announce = document.getElementById('route-status');
 const recordTypes = {
   VACCINATION: 'Vaccination record', RABIES: 'Rabies certificate', BORDETELLA: 'Bordetella (kennel cough)',
@@ -8,82 +12,246 @@ const recordTypes = {
 };
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const dash = '\u2014';
+const SVG = 'http://www.w3.org/2000/svg';
+const iconPaths = {
+  calendar: ['M8 2v4', 'M16 2v4', 'M3 10h18', 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
+  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  paw: ['M12 14c-2.5 0-5 1.8-5 4 0 1.5 1.2 2.5 2.7 2.5 1 0 1.5-.5 2.3-.5s1.3.5 2.3.5c1.5 0 2.7-1 2.7-2.5 0-2.2-2.5-4-5-4z', 'M5.5 12a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M9 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M15 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M18.5 12a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z'],
+  clipboard: ['M9 2h6v4H9z', 'M7 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2', 'M8 12h8', 'M8 16h5'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  card: ['M2 5h20v14H2z', 'M2 10h20'],
+  link: ['M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7', 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'],
+  chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+  chart: ['M4 20V10', 'M10 20V4', 'M16 20v-7', 'M22 20H2'],
+  shield: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'],
+  gear: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M12 2v3', 'M12 19v3', 'M2 12h3', 'M19 12h3', 'M4.9 4.9L7 7', 'M17 17l2.1 2.1', 'M4.9 19.1L7 17', 'M17 7l2.1-2.1'],
+  pencil: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z']
+};
+const navGroups = [
+  [
+    { path: '/today', label: 'Today', icon: 'calendar', roles: ['admin', 'reviewer'] },
+    { path: '/clients', label: 'Clients & Households', icon: 'users', roles: ['admin'] },
+    { path: '/dogs', label: 'Dogs in Program', icon: 'paw', roles: ['admin'], soon: true },
+    { path: '/training-log', label: 'Training Log', icon: 'clipboard', roles: ['admin'], soon: true },
+    { path: '/schedule', label: 'Schedule', icon: 'calendar', roles: ['admin'], soon: true },
+    { path: '/vet-records', label: 'Vet Records', icon: 'plus', roles: ['admin', 'reviewer'] }
+  ],
+  [{ path: '/billing-links', label: 'Billing Links', icon: 'link', roles: ['admin'] }],
+  [
+    { path: '/leads', label: 'Leads', icon: 'chat', roles: ['admin'], soon: true },
+    { path: '/reports', label: 'Reports', icon: 'chart', roles: ['admin'], soon: true },
+    { path: '/audit', label: 'Audit History', icon: 'shield', roles: ['admin'] },
+    { path: '/settings', label: 'Settings', icon: 'gear', roles: ['admin'], soon: true }
+  ]
+];
+const navItems = navGroups.flat();
 let account;
+let sequence = 0;
+
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const attrs = { viewBox: '0 0 24 24', width: '20', height: '20', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+  for (const [key, value] of Object.entries(attrs)) svg.setAttribute(key, value);
+  for (const d of iconPaths[name]) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
 
 const failed = result => result.error instanceof ApiError ? result.error.message : 'Could not be loaded.';
+const pill = (text, tone) => el('span', { class: `s-pill s-pill-${tone}` }, text);
+const tile = (name, tone, label, value, note) => el('div', { class: 's-tile' },
+  el('span', { class: `s-tile-icon tone-${tone}` }, icon(name)),
+  el('div', {}, el('span', { class: 's-tile-label' }, label), el('strong', {}, value), el('small', {}, note)));
+const panel = (title, name, ...children) => el('section', { class: 's-panel' }, el('h2', {}, icon(name), title), ...children);
+const linkedPanel = (title, name, href, linkText, ...children) => el('section', { class: 's-panel' },
+  el('div', { class: 's-panel-head' }, el('h2', {}, icon(name), title), el('a', { href }, linkText)), ...children);
 
-function clientStats(clients, links) {
-  if (clients.error) return [stat('Client households', dash, failed(clients))];
-  const rows = [stat('Client households', String(clients.data.clients.length), 'Newest 100 shown')];
-  if (links.error) return [...rows, stat('Stripe links', dash, failed(links))];
-  const linked = new Set(links.data.links.map(link => link.householdId));
-  const missing = clients.data.clients.filter(client => !linked.has(client.id)).length;
-  return [...rows, stat('Need a Stripe link', String(missing), 'Households without billing')];
+function todayTiles(admin, clients, links, vet, households, linked) {
+  const tiles = [
+    tile('paw', 'gold', 'Dogs in board & train', dash, 'Starts after data import'),
+    tile('chat', 'blue', 'New leads', dash, 'Starts after data import')
+  ];
+  if (admin) {
+    tiles.push(clients.error || links.error ? tile('card', 'green', 'Households to link', dash, 'Could not be loaded')
+      : tile('card', 'green', 'Households to link', String(households.filter(item => !linked.has(item.id)).length), 'Need a Stripe customer'));
+  }
+  tiles.push(vet.error ? tile('plus', 'purple', 'Vet records to review', dash, 'Could not be loaded')
+    : tile('plus', 'purple', 'Vet records to review', String(vet.data.records.filter(record => Date.parse(record.uploadedAt) > Date.now() - weekMs).length), 'Uploaded this week'));
+  return el('div', { class: 's-tiles' }, ...tiles);
 }
 
-function vetStats(vet) {
-  if (vet.error) return [stat('Vet records', dash, failed(vet))];
-  const records = vet.data.records;
-  const recent = records.filter(record => Date.parse(record.uploadedAt) > Date.now() - weekMs).length;
-  const unscanned = records.filter(record => !record.scanned).length;
-  return [stat('Vet records', String(records.length), `${recent} uploaded this week`), stat('Not virus scanned', String(unscanned), 'Downloads are blocked')];
+function pipelinePanel() {
+  const columns = [['Intake', 'intake'], ['In Training', 'training'], ['Ready for Handoff', 'ready']];
+  return panel('Dog Pipeline', 'paw',
+    el('div', { class: 's-columns' }, columns.map(([name, tone]) => el('div', { class: `s-column s-col-${tone}` },
+      el('h3', {}, `${name} (0)`), el('p', { class: 's-empty' }, 'No dogs yet.')))),
+    el('p', { class: 's-hint' }, 'The pipeline fills in after your board & train enrollments and dogs are imported.'));
 }
 
-function unlinkedTable(clients, links) {
-  if (clients.error || links.error) return null;
-  const linked = new Set(links.data.links.map(link => link.householdId));
-  const missing = clients.data.clients.filter(client => !linked.has(client.id));
-  if (!missing.length) return section('Billing links', notice('Every household shown has a Stripe link.'));
-  return section('Households without a Stripe link',
-    table(`Showing ${Math.min(10, missing.length)} of ${missing.length}`, ['Household', 'Phone', 'City', 'Action'],
-      missing.slice(0, 10).map(client => [client.contact_name, client.phone || '', client.city || '', el('a', { href: '/portal/app.html#/admin/billing' }, 'Link in Billing links')])));
+function dailyUpdatePanel() {
+  return panel('Quick daily update', 'pencil',
+    el('form', { class: 's-form', 'aria-label': 'Quick daily update, not available yet' },
+      el('label', {}, 'Dog', el('select', { disabled: '' }, el('option', {}, 'Available after data import'))),
+      el('label', {}, 'Update for owner', el('textarea', { disabled: '', rows: '3' })),
+      el('button', { type: 'button', disabled: '' }, 'Send to owner')),
+    el('p', { class: 's-hint' }, 'Daily updates to owners turn on after the data import.'));
 }
 
-function vetTable(vet) {
-  if (vet.error) return section('Latest vet records', notice(failed(vet)));
-  const latest = [...vet.data.records].sort((left, right) => Date.parse(right.uploadedAt) - Date.parse(left.uploadedAt)).slice(0, 10);
-  if (!latest.length) return section('Latest vet records', notice('No vet records uploaded yet.'));
-  return section('Latest vet records', table('Most recent uploads', ['Uploaded', 'Dog', 'Type', 'File'], latest.map(record => [
-    dateText(record.uploadedAt), record.dog, recordTypes[record.type] || 'Other',
-    record.scanned ? el('a', { href: `/api/admin/vet-records/${encodeURIComponent(record.id)}`, download: '' }, record.fileName) : `${record.fileName} (not scanned)`
-  ])));
+function billingSnapshot(clients, links, households, linked) {
+  const body = clients.error || links.error
+    ? notice(clients.error ? failed(clients) : failed(links))
+    : households.length ? table('Billing links', ['Household', 'Stripe customer', 'Status'], households.slice(0, 5).map(item => {
+      const customer = links.data.links.find(link => link.householdId === item.id);
+      return [item.contact_name, customer ? `${customer.stripeCustomerId.slice(0, 12)}\u2026` : dash,
+        linked.has(item.id) ? pill('Linked', 'ok') : pill('Not linked', 'warn')];
+    })) : notice('No client households yet.');
+  return linkedPanel('Billing links', 'card', '#/billing-links', 'View all \u2192', body);
 }
 
-function auditTable(audit) {
-  if (audit.error) return section('Recent activity', notice(failed(audit)));
-  const events = audit.data.events.slice(0, 10);
-  if (!events.length) return section('Recent activity', notice('No audit events yet.'));
-  return section('Recent activity', table('Latest audit events (UTC)', ['Timestamp', 'Action', 'Resource ID'],
-    events.map(event => [event.created_at, event.action, event.resource_id])));
+function leadsPanel() {
+  return panel('Leads', 'chat', el('p', { class: 's-empty' }, 'No leads here yet.'),
+    el('p', { class: 's-hint' }, 'Leads connect after your HubSpot data is linked to this console.'));
+}
+
+async function todayView() {
+  const admin = account.user.role === 'admin';
+  const [clients, links, vet] = await Promise.all([
+    admin ? attempt(() => api('/api/admin/clients')) : null,
+    admin ? attempt(() => api('/api/admin/stripe-links')) : null,
+    attempt(() => api('/api/admin/vet-records'))
+  ]);
+  const households = clients && clients.data ? clients.data.clients : [];
+  const linked = new Set(links && links.data ? links.data.links.map(link => link.householdId) : []);
+  return [
+    todayTiles(admin, clients, links, vet, households, linked),
+    el('div', { class: 's-grid' }, el('div', {}, pipelinePanel()),
+      el('div', {}, dailyUpdatePanel(), admin ? billingSnapshot(clients, links, households, linked) : null, leadsPanel()))
+  ];
+}
+
+async function clientsView() {
+  const result = await attempt(() => api('/api/admin/clients'));
+  if (result.error) return [notice(failed(result))];
+  const { clients } = result.data;
+  return [notice('Showing up to 100 households. Clients create their own account and household when they first sign in.'),
+    clients.length ? table('Client households', ['Contact name', 'Phone', 'City'], clients.map(row => [row.contact_name, row.phone || '', row.city || '']))
+      : notice('No client households yet.')];
+}
+
+async function vetView() {
+  const result = await attempt(() => api('/api/admin/vet-records'));
+  if (result.error) return [notice(failed(result))];
+  const { folder, records } = result.data;
+  const latest = [...records].sort((left, right) => Date.parse(right.uploadedAt) - Date.parse(left.uploadedAt));
+  return [notice(`Folder: ${folder}`),
+    latest.length ? table('Vet records', ['Uploaded', 'Dog', 'Type', 'File'], latest.map(record => [
+      dateText(record.uploadedAt), record.dog, recordTypes[record.type] || 'Other',
+      record.scanned ? el('a', { href: `/api/admin/vet-records/${encodeURIComponent(record.id)}`, download: '' }, record.fileName) : `${record.fileName} (not virus scanned, download blocked)`
+    ])) : notice('No vet records uploaded yet.')];
+}
+
+async function auditView() {
+  const result = await attempt(() => api('/api/admin/audit'));
+  if (result.error) return [notice(failed(result))];
+  const { events } = result.data;
+  return [notice('Showing up to 100 most recent events. No contact details or tokens are recorded in these events.'),
+    events.length ? table('Administrative and account audit', ['Timestamp (UTC)', 'Actor ID', 'Action', 'Resource ID'],
+      events.map(row => [row.created_at, row.actor_id, row.action, row.resource_id])) : notice('No audit events yet.')];
+}
+
+const digits = value => String(value || '').replace(/\D/g, '').slice(-10);
+const sameText = (left, right) => !!left && !!right && left.trim().toLowerCase() === right.trim().toLowerCase();
+const words = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+
+function suggestCustomer(household, customers) {
+  const phone = digits(household.phone);
+  const byPhone = phone.length === 10 ? customers.find(customer => digits(customer.phone) === phone) : null;
+  if (byPhone) return { customer: byPhone, reason: 'phone' };
+  const byName = customers.find(customer => sameText(customer.name, household.contactName));
+  if (byName) return { customer: byName, reason: 'name' };
+  const needed = words(household.contactName);
+  const byDeal = needed.length > 1 ? customers.find(customer => customer.deals.some(deal => {
+    const have = words(deal);
+    return needed.every(word => have.includes(word));
+  })) : null;
+  return byDeal ? { customer: byDeal, reason: 'HubSpot deal name' } : null;
+}
+
+function billingRow(household, customers) {
+  const suggestion = household.stripeCustomerId ? null : suggestCustomer(household, customers);
+  const choice = el('select', { 'aria-label': `Stripe customer for ${household.contactName}` },
+    el('option', { value: '' }, 'Choose a Stripe customer'),
+    customers.map(customer => el('option', { value: customer.id },
+      `${customer.name || 'No name'} (${customer.email || 'no email'})${customer.deals.length ? ` - Deals: ${customer.deals.join('; ')}` : ''}`)));
+  choice.value = household.stripeCustomerId || (suggestion ? suggestion.customer.id : '');
+  const status = el('span', { role: 'status' }, household.stripeCustomerId ? 'Linked' : suggestion ? `Suggested match (${suggestion.reason})` : 'Not linked');
+  const button = el('button', { type: 'button' }, 'Save link');
+  button.addEventListener('click', async () => {
+    if (!choice.value) { status.textContent = 'Choose a customer first.'; return; }
+    button.disabled = true;
+    status.textContent = 'Saving...';
+    try {
+      await api('/api/admin/stripe-links', { method: 'POST', csrf: account.csrfToken, body: { householdId: household.id, stripeCustomerId: choice.value } });
+      status.textContent = 'Linked';
+    } catch (error) {
+      status.textContent = error instanceof ApiError ? error.message : 'Unable to save. Please try again.';
+    } finally { button.disabled = false; }
+  });
+  return [household.contactName, household.phone || '', household.city || '', choice, el('span', {}, status, ' ', button)];
+}
+
+async function billingView() {
+  const result = await attempt(() => api('/api/admin/billing-links'));
+  if (result.error) {
+    return [notice(result.error instanceof ApiError && result.error.status === 503 ? 'Add the STRIPE_KEY secret to turn on billing links.' : failed(result))];
+  }
+  const { households, customers } = result.data;
+  if (!households.length) return [notice('No client households yet.')];
+  return [notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
+    table('Households', ['Household', 'Phone', 'City', 'Stripe customer', 'Status'], households.map(household => billingRow(household, customers)))];
+}
+
+const soonView = item => [el('section', { class: 's-panel' }, el('h2', {}, icon(item.icon), item.label),
+  el('p', {}, 'This section turns on after your real client and dog data is imported.'),
+  el('p', { class: 's-hint' }, 'Nothing here is sample data, so it stays empty until then.'))];
+
+const views = { '/today': todayView, '/clients': clientsView, '/vet-records': vetView, '/billing-links': billingView, '/audit': auditView };
+
+function renderNav(role) {
+  navBox.replaceChildren(...navGroups.map(group => group.filter(item => item.roles.includes(role)))
+    .filter(group => group.length)
+    .map(group => el('div', { class: 's-nav-group' }, group.map(item => el('a', { href: `#${item.path}` }, icon(item.icon), item.label)))));
 }
 
 async function render() {
+  const current = ++sequence;
   const role = account.user.role;
-  const heading = el('h1', {}, 'Staff tools');
-  if (!role) {
-    main.replaceChildren(heading, notice('Staff access is required. Return to your client dashboard.'), el('a', { class: 'button', href: './' }, 'My dashboard'));
-    main.setAttribute('aria-busy', 'false');
-    return;
+  const requested = location.hash.slice(1) || '/today';
+  const item = navItems.find(entry => entry.path === requested && entry.roles.includes(role)) || navItems[0];
+  heading.textContent = item.path === '/today' ? `Today \u2014 ${new Date().toLocaleDateString('en-US', { weekday: 'long' })}` : item.label;
+  document.title = `${item.label} | Taurus K9 Staff`;
+  main.setAttribute('aria-busy', 'true');
+  main.replaceChildren(el('p', { role: 'status' }, 'Loading...'));
+  for (const anchor of navBox.querySelectorAll('a')) {
+    if (anchor.getAttribute('href') === `#${item.path}`) anchor.setAttribute('aria-current', 'page');
+    else anchor.removeAttribute('aria-current');
   }
-  const admin = role === 'admin';
-  const [clients, links, audit, vet] = await Promise.all([
-    admin ? attempt(() => api('/api/admin/clients')) : null,
-    admin ? attempt(() => api('/api/admin/stripe-links')) : null,
-    admin ? attempt(() => api('/api/admin/audit')) : null,
-    attempt(() => api('/api/admin/vet-records'))
-  ]);
-  const shortcuts = [['/portal/app.html#/admin/vet-records', 'Client vet records'],
-    ...(admin ? [['/portal/app.html#/admin/clients', 'Client directory'], ['/portal/app.html#/admin/billing', 'Billing links'], ['/portal/app.html#/admin/audit', 'Audit history']] : [])];
-  main.replaceChildren(
-    heading,
-    el('p', { class: 'muted' }, `Signed in as ${account.user.name} (${role}).`),
-    el('div', { class: 'stats' }, ...(admin ? clientStats(clients, links) : []), ...vetStats(vet)),
-    admin ? unlinkedTable(clients, links) : null,
-    vetTable(vet),
-    admin ? auditTable(audit) : null,
-    section('Staff shortcuts', el('div', { class: 'quick' }, shortcuts.map(([href, label]) => el('a', { class: 'button', href }, label)))));
-  main.setAttribute('aria-busy', 'false');
-  announce.textContent = 'Staff tools loaded.';
+  try {
+    const body = item.soon ? soonView(item) : await views[item.path]();
+    if (current !== sequence) return;
+    main.replaceChildren(...body);
+  } catch (error) {
+    if (current !== sequence) return;
+    main.replaceChildren(el('p', { role: 'alert' }, error instanceof ApiError ? error.message : 'This page is unavailable. Please try again later.'));
+  } finally {
+    if (current === sequence) {
+      main.setAttribute('aria-busy', 'false');
+      announce.textContent = `${item.label} loaded.`;
+    }
+  }
 }
 
 async function start() {
@@ -91,15 +259,26 @@ async function start() {
     account = await api('/api/me');
   } catch (error) {
     const signedOut = error instanceof ApiError && error.status === 401;
-    main.replaceChildren(el('h1', {}, signedOut ? 'Sign in required' : 'Staff tools unavailable'),
-      signedOut ? signInLinks() : el('p', { role: 'alert' }, 'Staff tools are unavailable. Please try again later.'));
+    heading.textContent = signedOut ? 'Sign in required' : 'Staff tools unavailable';
+    main.replaceChildren(signedOut ? signInLinks() : el('p', { role: 'alert' }, 'Staff tools are unavailable. Please try again later.'));
     main.setAttribute('aria-busy', 'false');
     return;
   }
-  document.getElementById('staff-link').hidden = !account.user.role;
+  const role = account.user.role;
+  if (!role) {
+    heading.textContent = 'Staff access required';
+    main.replaceChildren(notice('This area is for Taurus K9 staff. Return to your client dashboard.'), el('a', { class: 'button', href: './' }, 'Client dashboard'));
+    main.setAttribute('aria-busy', 'false');
+    return;
+  }
+  userChip.textContent = account.user.name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || 'ST';
+  userChip.setAttribute('aria-label', `Signed in as ${account.user.name} (${role})`);
+  clockChip.textContent = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  renderNav(role);
   const logout = document.getElementById('logout');
   logout.hidden = false;
   wireLogout(logout, () => account.csrfToken);
+  window.addEventListener('hashchange', render);
   await render();
 }
 
