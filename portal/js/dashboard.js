@@ -97,6 +97,10 @@ async function start() {
     main.setAttribute('aria-busy', 'false');
     return;
   }
+  if (account.user.role) {
+    location.replace('/portal/staff.html');
+    return;
+  }
   picker.replaceChildren(...account.households.map(item => el('option', { value: item.id }, item.contact_name)));
   picker.hidden = pickerLabel.hidden = account.households.length < 2;
   document.getElementById('staff-link').hidden = !account.user.role;
