@@ -4,7 +4,7 @@ const output = new URL('../dist/', import.meta.url);
 await rm(output, { recursive: true, force: true });
 await mkdir(new URL('portal/js/', output), { recursive: true });
 for (const file of [
-  'index.html', 'privacy.html', 'css', 'js', 'images', 'social',
+  'index.html', 'privacy.html', 'google059d76be7725cc89.html', 'css', 'js', 'images', 'social',
   'portal/index.html', 'portal/app.html', 'portal/staff.html', 'portal/css',
   'portal/js/client.js', 'portal/js/common.js', 'portal/js/dashboard.js', 'portal/js/staff.js'
 ]) {
