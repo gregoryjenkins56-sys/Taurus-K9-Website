@@ -97,8 +97,8 @@ before(async () => {
     r2Buckets: ['VET_RECORDS']
   }));
   db = await mf.getD1Database('DB');
-  for (const file of ['0001_foundation.sql', '0002_hubspot_sync.sql', '0003_training_videos.sql']) {
-    if (file === '0003_training_videos.sql') {
+  for (const file of ['0001_foundation.sql', '0002_hubspot_sync.sql', '0005_training_videos.sql']) {
+    if (file === '0005_training_videos.sql') {
       await db.prepare("INSERT INTO households(id,contact_name) VALUES ('legacy-house','Legacy fixture')").run();
       await db.prepare("INSERT INTO dogs(id,household_id,name) VALUES ('legacy-dog','legacy-house','Legacy fixture')").run();
       await db.prepare("INSERT INTO training_programs(id,name,price_minor,deposit_minor,currency) VALUES ('legacy-program','Legacy',0,0,'USD')").run();

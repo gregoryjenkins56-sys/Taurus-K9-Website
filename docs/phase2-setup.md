@@ -33,7 +33,7 @@ test login route or bypass in the Worker.
 
 ### Full Training Session Recordings: Stage 2 backend
 
-Stage 2 adds `migrations/0003_training_videos.sql`, entitlement/payment snapshots,
+Stage 2 adds `migrations/0005_training_videos.sql`, entitlement/payment snapshots,
 recording metadata, and video audit events to the existing D1 database. It reuses
 Auth0 sessions, staff roles, dogs, enrollments, and household memberships. No new
 environment variables, secrets, Cloudflare bindings, or dependencies are required.
