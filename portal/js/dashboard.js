@@ -6,11 +6,11 @@ const picker = document.getElementById('household');
 const pickerLabel = document.querySelector('label[for="household"]');
 const invoiceStatuses = { open: 'Payment due', paid: 'Paid', uncollectible: 'Past due' };
 const quickLinks = [
-  ['/portal/app.html#/dogs', 'Manage dogs'],
+  ['/portal/account.html', 'Manage dogs'],
   ['/portal/app.html#/records', 'Vet records'],
   ['/portal/app.html#/agreement', 'My agreement'],
   ['/portal/app.html#/payments', 'Invoices and payments'],
-  ['/portal/app.html#/profile', 'Owner information']
+  ['/portal/account.html', 'Owner information']
 ];
 let account;
 
@@ -79,7 +79,7 @@ async function render() {
       dogsResult.error ? notice('Your dogs could not be loaded. Refresh to try again.') : null,
       section('My dogs', dogs.length
         ? el('div', { class: 'dash-grid' }, dogs.map((dog, index) => dogCard(dog, recordResults[index])))
-        : notice('No dogs yet. Add your first dog from the full portal.')),
+        : notice('No dogs yet. Add your first dog from Owner information and dogs.')),
       invoiceSection(payments),
       section('Quick links', el('div', { class: 'quick' }, quickLinks.map(([href, label]) => el('a', { class: 'button', href }, label)))));
   }
