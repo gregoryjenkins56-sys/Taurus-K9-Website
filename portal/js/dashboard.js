@@ -7,7 +7,7 @@ const pickerLabel = document.querySelector('label[for="household"]');
 const invoiceStatuses = { open: 'Payment due', paid: 'Paid', uncollectible: 'Past due' };
 const quickLinks = [
   ['/portal/account.html', 'Manage dogs'],
-  ['/portal/app.html#/records', 'Vet records'],
+  ['/portal/records.html', 'Vet records'],
   ['/portal/app.html#/agreement', 'My agreement'],
   ['/portal/app.html#/payments', 'Invoices and payments'],
   ['/portal/account.html', 'Owner information']
