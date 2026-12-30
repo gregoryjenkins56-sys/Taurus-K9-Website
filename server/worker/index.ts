@@ -7,6 +7,7 @@ import { operationsRoutes } from './operations.ts';
 import { paymentRoutes } from './payments.ts';
 import { videoApi } from './videos.ts';
 import { recordRoutes } from './records.ts';
+import { updateRoutes } from './updates.ts';
 
 function audit(env: Env, user: string, action: string, resource: string) {
   return env.DB.prepare('INSERT INTO audit_logs(id, actor_id, action, resource_id) VALUES (?, ?, ?, ?)')
@@ -77,6 +78,8 @@ async function api(request: Request, env: Env, path: string) {
   if (videoResponse) return videoResponse;
   const recordResponse = await recordRoutes(request, env, path, identity);
   if (recordResponse) return recordResponse;
+  const updateResponse = await updateRoutes(request, env, path, identity, input);
+  if (updateResponse) return updateResponse;
   const paymentResponse = await paymentRoutes(request, env, path, identity, input);
   if (paymentResponse) return paymentResponse;
   const operationsResponse = await operationsRoutes(request, env, path, identity);
@@ -224,7 +227,7 @@ export default {
       const status = known ? error.status : 503;
       const message = known ? error.message : 'The portal is temporarily unavailable. Please try again later.';
       if (!path.startsWith('/api/') && status === 401) {
-        return secure(new Response(null, { status: 302, headers: { location: '/api/auth/login' } }), true);
+        return secure(new Response(null, { status: 302, headers: { location: '/portal/' } }), true);
       }
       const response = json({ error: message }, status);
       if (status === 429) response.headers.set('retry-after', '60');
