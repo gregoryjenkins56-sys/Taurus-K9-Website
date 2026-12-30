@@ -65,3 +65,13 @@ body.staff { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-hei
   .s-nav-group { display: contents; }
   .s-nav-group + .s-nav-group { margin: 0; padding: 0; border: 0; }
 }
+
+.s-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+.s-choice { display: flex; gap: .3rem; }
+.s-choice button:first-child { flex: 1; min-height: 44px; }
+.staff button.s-help { min-width: 44px; min-height: 44px; background: #fff; color: #8a5f0f; font-weight: 700; }
+.s-form .s-hint { margin-top: 0; }
+.s-dialog { width: min(420px, calc(100% - 2rem)); border: 1px solid #e8e2d6; border-radius: 14px; padding: 1.2rem; }
+.s-dialog::backdrop { background: rgba(20, 17, 15, .6); }
+.s-dialog h3 { margin: 0 0 .6rem; }
+.s-dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

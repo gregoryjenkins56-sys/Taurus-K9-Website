@@ -8,6 +8,7 @@ import { operationsRoutes } from './operations.ts';
 import { paymentRoutes } from './payments.ts';
 import { videoApi } from './videos.ts';
 import { recordRoutes } from './records.ts';
+import { siteRequestRoutes } from './site-requests.ts';
 import { updateRoutes } from './updates.ts';
 
 function audit(env: Env, user: string, action: string, resource: string) {
@@ -83,6 +84,8 @@ async function api(request: Request, env: Env, path: string) {
   if (updateResponse) return updateResponse;
   const dogVideoResponse = await dogVideoRoutes(request, env, path, identity, input);
   if (dogVideoResponse) return dogVideoResponse;
+  const siteResponse = await siteRequestRoutes(request, env, path, identity, input);
+  if (siteResponse) return siteResponse;
   const paymentResponse = await paymentRoutes(request, env, path, identity, input);
   if (paymentResponse) return paymentResponse;
   const operationsResponse = await operationsRoutes(request, env, path, identity);

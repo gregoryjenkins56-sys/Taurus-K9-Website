@@ -17,6 +17,7 @@ export interface Env {
   CLOUDMERSIVE_API_KEY?: string | SecretsStoreSecret;
   HUBSPOT_SYNC_ENABLED?: string;
   HUBSPOT_ACCESS_TOKEN?: string;
+  GITHUB_REQUEST_TOKEN?: string;
 }
 
 export class HttpError extends Error {

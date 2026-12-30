@@ -1,4 +1,5 @@
 import { api, ApiError, attempt, dateText, el, notice, signInLinks, table, wireLogout } from './common.js';
+import { websitePanel } from './site-requests.js';
 
 const main = document.getElementById('content');
 const heading = document.getElementById('s-title');
@@ -230,7 +231,7 @@ async function todayView() {
   return [
     todayTiles(admin, clients, links, vet, households, linked, ops),
     admin ? el('div', { class: 's-grid' }, el('div', {}, pipelinePanel(ops, false)),
-      el('div', {}, dailyUpdatePanel(dogsList, updates), videoPanel(dogsList, videos), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
+      el('div', {}, dailyUpdatePanel(dogsList, updates), videoPanel(dogsList, videos), panel('Website changes', 'gear', websitePanel(account.csrfToken)), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
   ];
 }
 
