@@ -6,7 +6,7 @@ export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['server/worker/**/*.ts', 'portal/js/*.js', 'tests/fixtures/*.js', 'tests/portal.spec.js'],
+    files: ['server/worker/**/*.ts', 'portal/js/*.js', 'tests/fixtures/*.js', 'tests/portal.spec.js', 'tests/mobile.spec.js'],
     languageOptions: { globals: globals.browser }
   },
   {
