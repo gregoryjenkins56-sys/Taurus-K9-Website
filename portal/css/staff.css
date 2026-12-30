@@ -60,7 +60,7 @@ body.staff { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-hei
 }
 /* Phones and small tablets: one column, with the menu as a single row you scroll sideways so page content starts near the top. */
 @media (max-width: 850px) {
-  body.staff { grid-template-columns: minmax(0, 1fr); }
+  body.staff { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .s-side { position: static; height: auto; min-width: 0; padding: .8rem .9rem; gap: .6rem; overflow: visible; }
   .s-brand { padding: 0; }
   .s-brand img { width: 48px; height: 48px; }
