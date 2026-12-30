@@ -1,0 +1,47 @@
+:root {
+  --ink: #2a2118;
+  --muted: #665a48;
+  --teal: #c9972b;
+  --blue: #7d5a0e;
+  --line: #e6dcc4;
+  --surface: #fff;
+  --background: #faf6ee;
+  --radius: 14px;
+}
+h1, h2, h3, .stat strong, .amount { font-family: Georgia, "Times New Roman", serif; letter-spacing: 0; }
+h1 { font-size: clamp(2rem, 4.5vw, 2.8rem); }
+a { color: var(--blue); }
+
+.portal-header { background: #1f2022; border-bottom: 3px solid var(--teal); color: #f5ecd7; min-height: 88px; }
+.portal-header a, .brand { color: #f5ecd7; }
+.brand strong { font-family: Georgia, "Times New Roman", serif; font-size: 1.2rem; letter-spacing: .02em; }
+.brand span span { color: #d9c9a3; }
+.brand-mark { background: #faf6ee; border-radius: 12px; padding: 4px; width: 56px; height: 56px; flex-basis: 56px; }
+.portal-header :focus-visible { outline-color: #f0c75e; }
+.portal-header button { background: #d4a72c; border-color: #d4a72c; color: #1f2022; }
+.portal-header button:hover { background: #e2b93f; border-color: #e2b93f; }
+
+.dash { max-width: 1240px; display: grid; grid-template-columns: 240px minmax(0, 1fr); column-gap: 2rem; align-items: start; padding-top: 2rem; }
+.dash-nav { grid-column: 1; grid-row: 1 / span 3; flex-direction: column; flex-wrap: nowrap; gap: .25rem; margin: 0; padding-right: 1.2rem; border-right: 1px solid var(--line); }
+.dash-nav a { border: 0; border-radius: 10px; background: transparent; padding: .7rem 1rem; color: var(--ink); font-weight: 650; }
+.dash-nav a:hover { background: #f1e6c8; }
+.dash-nav a[aria-current="page"] { background: #f3e3b5; color: #3b2a05; box-shadow: inset 4px 0 var(--teal); }
+.household-picker, #household, .dash > main { grid-column: 2; }
+
+.card, .stat, .table-wrap, .notice { box-shadow: 0 1px 3px rgba(60, 40, 10, .08); }
+.card, .stat, .table-wrap { border-color: var(--line); }
+.stat { border-top-color: var(--teal); }
+.stat span { color: var(--muted); }
+.notice { border-left-color: var(--teal); }
+thead { background: #f5ecd7; }
+button, .button { border-color: var(--blue); background: var(--blue); }
+button:hover, .button:hover { background: #664a0b; border-color: #664a0b; }
+button:disabled { background: #efe7d3; border-color: #d8ccb0; color: #665a48; }
+select, input { border-color: #8a7a5c; }
+.portal-footer { border-top-color: var(--line); }
+
+@media (max-width: 850px) {
+  .dash { grid-template-columns: 1fr; }
+  .dash-nav { grid-column: 1; grid-row: auto; flex-direction: row; flex-wrap: wrap; padding-right: 0; border-right: 0; margin-bottom: 1.2rem; }
+  .household-picker, #household, .dash > main { grid-column: 1; }
+}
