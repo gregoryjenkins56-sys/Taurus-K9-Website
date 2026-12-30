@@ -140,6 +140,59 @@ function dailyUpdatePanel(dogsResult, updatesResult) {
   return panel('Quick daily update', 'pencil', form, status, el('h3', {}, 'Recently sent'), recent);
 }
 
+function videoPanel(dogsResult, videosResult) {
+  if (dogsResult.error) return panel('Training videos', 'link', notice(failed(dogsResult)));
+  const dogs = dogsResult.data.dogs;
+  if (!dogs.length) {
+    return panel('Training videos', 'link', el('p', { class: 's-empty' }, 'No client dogs yet. Dogs appear here after a client adds them.'));
+  }
+  const dog = el('select', { required: '' }, el('option', { value: '' }, 'Choose a dog'),
+    dogs.map(item => el('option', { value: item.id }, `${item.name} (${item.contactName})`)));
+  const title = el('input', { type: 'text', maxlength: '120', required: '' });
+  const link = el('input', { type: 'url', maxlength: '300', required: '', placeholder: 'https://youtu.be/...' });
+  const status = el('p', { class: 's-hint', role: 'status' });
+  const button = el('button', { type: 'submit' }, 'Add video');
+  const form = el('form', { class: 's-form', 'aria-label': 'Add training video' },
+    el('label', {}, 'Dog', dog), el('label', {}, 'Video title', title), el('label', {}, 'YouTube link (unlisted)', link), button);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!dog.value || !title.value.trim() || !link.value.trim()) { status.textContent = 'Choose a dog, enter a title and paste the YouTube link.'; return; }
+    button.disabled = true;
+    status.textContent = 'Adding...';
+    try {
+      await api('/api/admin/dog-videos', { method: 'POST', csrf: account.csrfToken, body: { dogId: dog.value, title: title.value, url: link.value } });
+      title.value = '';
+      link.value = '';
+      status.textContent = 'Added. The owner will see it on their dashboard. Reload this page to see it in the list.';
+    } catch (error) {
+      status.textContent = error instanceof ApiError ? error.message : 'Unable to add. Please try again.';
+    } finally { button.disabled = false; }
+  });
+  const recent = videosResult.error ? el('p', { class: 's-hint' }, failed(videosResult))
+    : videosResult.data.videos.slice(0, 5).map(video => {
+      const remove = el('button', { type: 'button' }, 'Remove');
+      const row = el('p', { class: 's-item' }, el('strong', {}, `${video.dogName} (${video.contactName})`), ' ', el('small', {}, dateText(video.createdAt)), el('br'),
+        el('a', { href: `https://youtu.be/${video.youtubeId}`, rel: 'noopener noreferrer', target: '_blank' }, video.title), ' ', remove);
+      remove.addEventListener('click', async () => {
+        if (!remove.dataset.armed) {
+          remove.dataset.armed = '1';
+          remove.textContent = 'Click again to remove';
+          return;
+        }
+        remove.disabled = true;
+        try {
+          await api(`/api/admin/dog-videos/${encodeURIComponent(video.id)}`, { method: 'DELETE', csrf: account.csrfToken });
+          row.remove();
+        } catch (error) {
+          remove.disabled = false;
+          status.textContent = error instanceof ApiError ? error.message : 'Unable to remove. Please try again.';
+        }
+      });
+      return row;
+    });
+  return panel('Training videos', 'link', form, status, el('h3', {}, 'Recently added'), recent);
+}
+
 function billingSnapshot(clients, links, households, linked) {
   const body = clients.error || links.error
     ? notice(clients.error ? failed(clients) : failed(links))
@@ -163,20 +216,21 @@ function leadsPanel(ops, full) {
 
 async function todayView() {
   const admin = account.user.role === 'admin';
-  const [clients, links, vet, ops, dogsList, updates] = await Promise.all([
+  const [clients, links, vet, ops, dogsList, updates, videos] = await Promise.all([
     admin ? attempt(() => api('/api/admin/clients')) : null,
     admin ? attempt(() => api('/api/admin/stripe-links')) : null,
     attempt(() => api('/api/admin/vet-records')),
     admin ? attempt(() => api('/api/admin/operations')) : null,
     admin ? attempt(() => api('/api/admin/dogs')) : null,
-    admin ? attempt(() => api('/api/admin/dog-updates')) : null
+    admin ? attempt(() => api('/api/admin/dog-updates')) : null,
+    admin ? attempt(() => api('/api/admin/dog-videos')) : null
   ]);
   const households = clients && clients.data ? clients.data.clients : [];
   const linked = new Set(links && links.data ? links.data.links.map(link => link.householdId) : []);
   return [
     todayTiles(admin, clients, links, vet, households, linked, ops),
     admin ? el('div', { class: 's-grid' }, el('div', {}, pipelinePanel(ops, false)),
-      el('div', {}, dailyUpdatePanel(dogsList, updates), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
+      el('div', {}, dailyUpdatePanel(dogsList, updates), videoPanel(dogsList, videos), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
   ];
 }
 
