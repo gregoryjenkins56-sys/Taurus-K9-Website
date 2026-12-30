@@ -1,4 +1,5 @@
 import { api, ApiError, attempt, dateText, el, notice, signInLinks, table, wireLogout } from './common.js';
+import { duplicatesView } from './duplicates.js';
 import { websitePanel } from './site-requests.js';
 
 const main = document.getElementById('content');
@@ -33,6 +34,7 @@ const navGroups = [
     { path: '/today', label: 'Today', icon: 'calendar', roles: ['admin', 'reviewer'] },
     { path: '/clients', label: 'Clients & Households', icon: 'users', roles: ['admin'] },
     { path: '/dogs', label: 'Dogs in Program', icon: 'paw', roles: ['admin'] },
+    { path: '/duplicates', label: 'Duplicates', icon: 'users', roles: ['admin'] },
     { path: '/training-log', label: 'Training Log', icon: 'clipboard', roles: ['admin'], soon: true },
     { path: '/schedule', label: 'Schedule', icon: 'calendar', roles: ['admin'], soon: true },
     { path: '/vet-records', label: 'Vet Records', icon: 'plus', roles: ['admin', 'reviewer'] }
@@ -329,7 +331,7 @@ const soonView = item => [el('section', { class: 's-panel' }, el('h2', {}, icon(
   el('p', {}, 'This section turns on after your real client and dog data is imported.'),
   el('p', { class: 's-hint' }, 'Nothing here is sample data, so it stays empty until then.'))];
 
-const views = { '/today': todayView, '/clients': clientsView, '/dogs': dogsView, '/leads': leadsView, '/vet-records': vetView, '/billing-links': billingView, '/audit': auditView };
+const views = { '/today': todayView, '/clients': clientsView, '/dogs': dogsView, '/duplicates': () => duplicatesView(() => account.csrfToken), '/leads': leadsView, '/vet-records': vetView, '/billing-links': billingView, '/audit': auditView };
 
 function renderNav(role) {
   navBox.replaceChildren(...navGroups.map(group => group.filter(item => item.roles.includes(role)))
