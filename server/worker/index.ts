@@ -227,7 +227,7 @@ export default {
       const status = known ? error.status : 503;
       const message = known ? error.message : 'The portal is temporarily unavailable. Please try again later.';
       if (!path.startsWith('/api/') && status === 401) {
-        return secure(new Response(null, { status: 302, headers: { location: '/portal/' } }), true);
+        return secure(new Response(null, { status: 302, headers: { location: '/api/auth/login' } }), true);
       }
       const response = json({ error: message }, status);
       if (status === 429) response.headers.set('retry-after', '60');
