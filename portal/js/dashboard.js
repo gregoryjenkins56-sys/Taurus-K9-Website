@@ -9,7 +9,7 @@ const quickLinks = [
   ['/portal/account.html', 'Manage dogs'],
   ['/portal/records.html', 'Vet records'],
   ['/portal/agreement.html', 'My agreement'],
-  ['/portal/app.html#/payments', 'Invoices and payments'],
+  ['/portal/payments.html', 'Invoices and payments'],
   ['/portal/account.html', 'Owner information']
 ];
 let account;
