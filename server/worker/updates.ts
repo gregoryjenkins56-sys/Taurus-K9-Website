@@ -1,5 +1,6 @@
 import { HttpError, requireStaff } from './auth.ts';
 import type { Env, Identity } from './auth.ts';
+import { duplicateRoutes } from './duplicates.ts';
 import { json } from './http.ts';
 import { prefillRoutes } from './prefill.ts';
 
@@ -25,9 +26,11 @@ function clean(value: unknown) {
 }
 
 export async function updateRoutes(request: Request, env: Env, path: string, identity: Identity, input: Input): Promise<Response | null> {
-  // HubSpot prefill offers share this dispatcher so the main router stays unchanged.
+  // HubSpot prefill offers and the staff duplicates page share this dispatcher so the main router stays unchanged.
   const prefillResponse = await prefillRoutes(request, env, path, identity, input);
   if (prefillResponse) return prefillResponse;
+  const duplicateResponse = await duplicateRoutes(request, env, path, identity);
+  if (duplicateResponse) return duplicateResponse;
   if (path === '/api/admin/dogs') {
     requireStaff(identity, true);
     if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
