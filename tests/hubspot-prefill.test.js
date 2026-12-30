@@ -166,7 +166,7 @@ test('offers are private to their owner and accepting or dismissing them is scop
   assert.deepEqual({ ...household }, { contact_name: 'Jane Tester', phone: '361-555-0100', city: 'Rockport' });
   const other = await db.prepare("SELECT contact_name, phone FROM households WHERE id = 'house-b'").first();
   assert.equal(other.contact_name, 'Test household b');
-  assert.equal(other.phone, null);
+  assert.equal(other.phone, '');
   const used = (await (await request('/api/prefill', 'client-a')).json()).offer;
   assert.equal(used.detailsUsed, true);
   assert.equal(used.dogs.length, 1);

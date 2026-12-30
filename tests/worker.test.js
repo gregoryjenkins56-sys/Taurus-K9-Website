@@ -933,7 +933,7 @@ test('HubSpot diagnostics and processing require admin and processing retains CS
 });
 test('real OIDC flow uses PKCE/state/nonce/signature, then creates a hashed, revocable session', async () => {
   const flow = await provider();
-  assert.equal(flow.login.searchParams.get('scope'), 'openid profile');
+  assert.equal(flow.login.searchParams.get('scope'), 'openid profile email');
   const response = await request(flow.callback, null, { headers: { cookie: flow.browserCookie } });
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('location'), `${origin}/portal/`);

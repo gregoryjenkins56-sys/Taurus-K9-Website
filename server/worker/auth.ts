@@ -247,7 +247,7 @@ export async function finishLogin(request: Request, env: Env) {
   // Identity is matched only by validated issuer + subject, never an email or provider role claim.
   const user = await findOrProvisionClient(env, config.issuer.href, claims.sub, claims.name);
   // The email is used only to look up a HubSpot prefill offer, and only when the provider verified it.
-  await recordPrefillOffer(env, user.id, claims);
+  await recordPrefillOffer(env, user.id, { email: claims.email, email_verified: claims.email_verified });
   const token = oauth.generateRandomState();
   const csrf = oauth.generateRandomState();
   const previous = readCookie(request, cookieName(env, 'session'));
