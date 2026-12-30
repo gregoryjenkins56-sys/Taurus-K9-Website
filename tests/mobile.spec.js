@@ -48,8 +48,11 @@ for (const [name, width, height] of devices) {
     expect(links.length).toBeGreaterThan(5);
     for (const link of links) expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44);
     expect((await page.locator('#logout').boundingBox()).height).toBeGreaterThanOrEqual(44);
-    expect((await page.locator('#content').boundingBox()).y).toBeLessThan(420);
+    const contentTop = (await page.locator('#content').boundingBox()).y;
+    expect(contentTop).toBeLessThan(420);
     await page.screenshot({ path: testInfo.outputPath(`staff-clients-${width}.png`), fullPage: true });
+    await page.setViewportSize({ width, height: height + 300 });
+    expect((await page.locator('#content').boundingBox()).y).toBeCloseTo(contentTop, 1);
   });
 
   test(`${name}: the duplicates page fits the screen and its Remove button is easy to tap`, async ({ page }, testInfo) => {
