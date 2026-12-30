@@ -13,12 +13,14 @@
   line-height: 1.6;
 }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 [hidden] { display: none !important; }
 body { margin: 0; }
 a { color: var(--blue); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 button, select { font: inherit; }
 button, .button, select, summary { min-height: 44px; }
+button, .button, select, summary, input { touch-action: manipulation; }
 button, .button { border: 2px solid var(--blue); border-radius: 999px; padding: .6rem 1.1rem; background: var(--blue); color: #fff; font-weight: 700; cursor: pointer; }
 .button { display: inline-flex; align-items: center; text-decoration: none; }
 button:disabled { background: #e7edef; border-color: #c2cdd2; color: #53636e; cursor: not-allowed; }

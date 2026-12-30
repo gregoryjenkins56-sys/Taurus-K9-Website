@@ -1,0 +1,66 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const devices = [['iPhone SE', 320, 568], ['iPhone 15', 393, 852], ['Pixel 7', 412, 915], ['iPad portrait', 768, 1024]];
+
+test.use({ isMobile: true, hasTouch: true });
+
+async function staffPortal(page) {
+  await page.route('**/portal/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (!/^\/portal\/[A-Za-z0-9_./-]+$/.test(path) || path.includes('..')) { await route.fulfill({ status: 404 }); return; }
+    try {
+      await route.fulfill({ body: await readFile(new URL(`..${path}`, import.meta.url)), contentType: types[extname(path)] || 'application/octet-stream' });
+    } catch {
+      await route.fulfill({ status: 404 });
+    }
+  });
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/me') {
+      await route.fulfill({ json: { user: { id: 'staff-1', name: 'Test Admin', role: 'admin' }, households: [], csrfToken: 'test-only-csrf' } });
+    } else if (path === '/api/admin/clients') {
+      await route.fulfill({ json: { clients: [{ id: 'h1', contact_name: 'Portal Test Owner With A Very Long Household Name', phone: '361-555-0100', city: 'Rockport' }], limit: 100 } });
+    } else if (path === '/api/admin/duplicates') {
+      await route.fulfill({ json: { limit: 60, groups: [{ householdId: 'h1', contactName: 'Portal Test Owner', name: 'Bear', dogs: [
+        { id: 'd1', name: 'Bear', breed: 'Mix', birthDate: null, approximateAge: '2 years', createdAt: '2026-12-01T10:00:00.000Z', attached: ['1 daily updates'], deletable: false, reason: 'Has 1 daily updates.' },
+        { id: 'd2', name: 'Bear', breed: '', birthDate: null, approximateAge: '', createdAt: '2026-12-02T10:00:00.000Z', attached: [], deletable: true, reason: '' }
+      ] }] } });
+    } else {
+      await route.fulfill({ status: 404, json: { error: 'Not found.' } });
+    }
+  });
+}
+
+const fitsScreen = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+for (const [name, width, height] of devices) {
+  test(`${name}: staff tools fit the screen, keep touch targets large and start the page near the top`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await staffPortal(page);
+    await page.goto('/portal/staff.html#/clients');
+    await expect(page.getByRole('heading', { name: 'Clients & Households', exact: true })).toBeVisible();
+    await expect(page.getByText('Portal Test Owner With A Very Long Household Name')).toBeVisible();
+    expect(await fitsScreen(page)).toBe(true);
+    const links = await page.locator('#s-nav a').all();
+    expect(links.length).toBeGreaterThan(5);
+    for (const link of links) expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect((await page.locator('#logout').boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect((await page.locator('#content').boundingBox()).y).toBeLessThan(420);
+    await page.screenshot({ path: testInfo.outputPath(`staff-clients-${width}.png`), fullPage: true });
+  });
+
+  test(`${name}: the duplicates page fits the screen and its Remove button is easy to tap`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await staffPortal(page);
+    await page.goto('/portal/staff.html#/duplicates');
+    await expect(page.getByRole('heading', { name: 'Duplicates', exact: true })).toBeVisible();
+    const remove = page.getByRole('button', { name: 'Remove this copy' });
+    await expect(remove).toHaveCount(1);
+    expect((await remove.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await fitsScreen(page)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`staff-duplicates-${width}.png`), fullPage: true });
+  });
+}
