@@ -108,13 +108,36 @@ function pipelinePanel(ops, full) {
     el('p', { class: 's-hint' }, pipelineTruncated ? 'Live from your HubSpot Training Delivery / Ops pipeline. Showing the 100 most recently updated deals.' : 'Live from your HubSpot Training Delivery / Ops pipeline.'));
 }
 
-function dailyUpdatePanel() {
-  return panel('Quick daily update', 'pencil',
-    el('form', { class: 's-form', 'aria-label': 'Quick daily update, not available yet' },
-      el('label', {}, 'Dog', el('select', { disabled: '' }, el('option', {}, 'Available after data import'))),
-      el('label', {}, 'Update for owner', el('textarea', { disabled: '', rows: '3' })),
-      el('button', { type: 'button', disabled: '' }, 'Send to owner')),
-    el('p', { class: 's-hint' }, 'Daily updates to owners turn on after the data import.'));
+function dailyUpdatePanel(dogsResult, updatesResult) {
+  if (dogsResult.error) return panel('Quick daily update', 'pencil', notice(failed(dogsResult)));
+  const dogs = dogsResult.data.dogs;
+  if (!dogs.length) {
+    return panel('Quick daily update', 'pencil', el('p', { class: 's-empty' }, 'No client dogs yet. Dogs appear here after a client adds them.'));
+  }
+  const dog = el('select', { required: '' }, el('option', { value: '' }, 'Choose a dog'),
+    dogs.map(item => el('option', { value: item.id }, `${item.name} (${item.contactName})`)));
+  const message = el('textarea', { rows: '3', maxlength: '1000', required: '' });
+  const status = el('p', { class: 's-hint', role: 'status' });
+  const button = el('button', { type: 'submit' }, 'Send to owner');
+  const form = el('form', { class: 's-form', 'aria-label': 'Quick daily update' },
+    el('label', {}, 'Dog', dog), el('label', {}, 'Update for owner', message), button);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!dog.value || !message.value.trim()) { status.textContent = 'Choose a dog and write an update first.'; return; }
+    button.disabled = true;
+    status.textContent = 'Sending...';
+    try {
+      await api('/api/admin/dog-updates', { method: 'POST', csrf: account.csrfToken, body: { dogId: dog.value, message: message.value } });
+      message.value = '';
+      status.textContent = 'Sent. The owner will see it on their dashboard.';
+    } catch (error) {
+      status.textContent = error instanceof ApiError ? error.message : 'Unable to send. Please try again.';
+    } finally { button.disabled = false; }
+  });
+  const recent = updatesResult.error ? el('p', { class: 's-hint' }, failed(updatesResult))
+    : updatesResult.data.updates.slice(0, 5).map(update => el('p', { class: 's-item' },
+      el('strong', {}, `${update.dogName} (${update.contactName})`), ' ', el('small', {}, dateText(update.createdAt)), el('br'), update.message));
+  return panel('Quick daily update', 'pencil', form, status, el('h3', {}, 'Recently sent'), recent);
 }
 
 function billingSnapshot(clients, links, households, linked) {
@@ -140,18 +163,20 @@ function leadsPanel(ops, full) {
 
 async function todayView() {
   const admin = account.user.role === 'admin';
-  const [clients, links, vet, ops] = await Promise.all([
+  const [clients, links, vet, ops, dogsList, updates] = await Promise.all([
     admin ? attempt(() => api('/api/admin/clients')) : null,
     admin ? attempt(() => api('/api/admin/stripe-links')) : null,
     attempt(() => api('/api/admin/vet-records')),
-    admin ? attempt(() => api('/api/admin/operations')) : null
+    admin ? attempt(() => api('/api/admin/operations')) : null,
+    admin ? attempt(() => api('/api/admin/dogs')) : null,
+    admin ? attempt(() => api('/api/admin/dog-updates')) : null
   ]);
   const households = clients && clients.data ? clients.data.clients : [];
   const linked = new Set(links && links.data ? links.data.links.map(link => link.householdId) : []);
   return [
     todayTiles(admin, clients, links, vet, households, linked, ops),
     admin ? el('div', { class: 's-grid' }, el('div', {}, pipelinePanel(ops, false)),
-      el('div', {}, dailyUpdatePanel(), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
+      el('div', {}, dailyUpdatePanel(dogsList, updates), billingSnapshot(clients, links, households, linked), leadsPanel(ops, false))) : notice('Dog pipeline and leads are available to administrators.')
   ];
 }
 

@@ -7,6 +7,7 @@ import { operationsRoutes } from './operations.ts';
 import { paymentRoutes } from './payments.ts';
 import { videoApi } from './videos.ts';
 import { recordRoutes } from './records.ts';
+import { updateRoutes } from './updates.ts';
 
 function audit(env: Env, user: string, action: string, resource: string) {
   return env.DB.prepare('INSERT INTO audit_logs(id, actor_id, action, resource_id) VALUES (?, ?, ?, ?)')
@@ -77,6 +78,8 @@ async function api(request: Request, env: Env, path: string) {
   if (videoResponse) return videoResponse;
   const recordResponse = await recordRoutes(request, env, path, identity);
   if (recordResponse) return recordResponse;
+  const updateResponse = await updateRoutes(request, env, path, identity, input);
+  if (updateResponse) return updateResponse;
   const paymentResponse = await paymentRoutes(request, env, path, identity, input);
   if (paymentResponse) return paymentResponse;
   const operationsResponse = await operationsRoutes(request, env, path, identity);

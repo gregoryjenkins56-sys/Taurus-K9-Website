@@ -45,6 +45,26 @@ function dogCard(dog, result) {
     el('p', {}, records));
 }
 
+function lines(message) {
+  return message.split('\n').flatMap((line, index) => index ? [el('br'), line] : [line]);
+}
+
+function trainingSection(dogs, result) {
+  if (!dogs.length) return null;
+  if (result.error) {
+    return section('Training status', notice(isStatus(result, 503)
+      ? 'Training updates will appear here once they are turned on.'
+      : 'Training updates could not be loaded. Refresh to try again.'));
+  }
+  const updates = result.data.updates;
+  return section('Training status', el('div', { class: 'dash-grid' }, dogs.map(dog => {
+    const mine = updates.filter(update => update.dogId === dog.id).slice(0, 3);
+    return card(dog.name, mine.length
+      ? mine.map(update => el('p', {}, el('small', { class: 'muted' }, dateText(update.createdAt)), el('br'), lines(update.message)))
+      : el('p', { class: 'muted' }, 'No updates yet. Taurus K9 will post training updates here.'));
+  })));
+}
+
 function invoiceSection(result) {
   if (result.error || !result.data.linked) return null;
   const invoices = result.data.invoices.slice(0, 5);
@@ -66,9 +86,10 @@ async function render() {
   } else {
     const dogsResult = await attempt(() => api(`/api/households/${household.id}/dogs`));
     const dogs = dogsResult.data ? dogsResult.data.dogs : [];
-    const [payments, agreements, ...recordResults] = await Promise.all([
+    const [payments, agreements, updates, ...recordResults] = await Promise.all([
       attempt(() => api('/api/payments')),
       attempt(() => api('/api/agreements')),
+      attempt(() => api('/api/dog-updates')),
       ...dogs.map(dog => attempt(() => api(`/api/dogs/${dog.id}/records`)))
     ]);
     main.replaceChildren(
@@ -80,6 +101,7 @@ async function render() {
       section('My dogs', dogs.length
         ? el('div', { class: 'dash-grid' }, dogs.map((dog, index) => dogCard(dog, recordResults[index])))
         : notice('No dogs yet. Add your first dog from Owner information and dogs.')),
+      trainingSection(dogs, updates),
       invoiceSection(payments),
       section('Quick links', el('div', { class: 'quick' }, quickLinks.map(([href, label]) => el('a', { class: 'button', href }, label)))));
   }
