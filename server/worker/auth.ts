@@ -1,5 +1,6 @@
 import * as oauth from 'oauth4webapi';
 import { enqueueHubspot } from './hubspot.ts';
+import { recordPrefillOffer } from './prefill-lookup.ts';
 
 export interface Env {
   DB: D1Database | D1DatabaseSession;
@@ -16,6 +17,7 @@ export interface Env {
   VET_SCAN_MAX_BYTES?: string;
   CLOUDMERSIVE_API_KEY?: string | SecretsStoreSecret;
   HUBSPOT_SYNC_ENABLED?: string;
+  HUBSPOT_PREFILL_ENABLED?: string;
   HUBSPOT_ACCESS_TOKEN?: string;
   GITHUB_REQUEST_TOKEN?: string;
 }
@@ -162,7 +164,7 @@ export async function startLogin(env: Env, signup = false) {
   target.search = new URLSearchParams({
     client_id: config.client.client_id,
     response_type: 'code',
-    scope: 'openid profile',
+    scope: 'openid profile email',
     redirect_uri: `${config.origin}/api/auth/callback`,
     state, nonce,
     code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
@@ -244,6 +246,8 @@ export async function finishLogin(request: Request, env: Env) {
   if (!claims?.sub) throw new HttpError(400, 'Sign-in verification failed.');
   // Identity is matched only by validated issuer + subject, never an email or provider role claim.
   const user = await findOrProvisionClient(env, config.issuer.href, claims.sub, claims.name);
+  // The email is used only to look up a HubSpot prefill offer, and only when the provider verified it.
+  await recordPrefillOffer(env, user.id, { email: claims.email, email_verified: claims.email_verified });
   const token = oauth.generateRandomState();
   const csrf = oauth.generateRandomState();
   const previous = readCookie(request, cookieName(env, 'session'));

@@ -42,6 +42,54 @@ function dogCard(dog) {
     el('p', { class: 'muted' }, dog.birth_date ? `Birth date: ${dog.birth_date}` : `Approximate age: ${dog.approximate_age}`));
 }
 
+// Details found in the client's HubSpot file. Nothing is saved until the client chooses to use it.
+function prefillSection(offer, household, existingDogs, send) {
+  const known = new Set(existingDogs.map(dog => String(dog.name).toLowerCase()));
+  const suggestions = offer.dogs.filter(dog => !known.has(dog.name.toLowerCase()));
+  const hasDetails = !offer.detailsUsed && Boolean(offer.name || offer.phone || offer.city);
+  if (!hasDetails && !suggestions.length) return null;
+  const status = el('p', { role: 'status' });
+  const act = async (path, body, message) => {
+    status.textContent = 'Saving...';
+    try {
+      await send(path, 'POST', body);
+      flash = message;
+      await loadAccount();
+      await render();
+    } catch (error) {
+      status.textContent = error instanceof ApiError ? error.message : 'Unable to save. Please try again.';
+    }
+  };
+  const children = [el('p', { class: 'help' }, 'We found these details in your Taurus K9 file. Please check them before you use them.')];
+  if (hasDetails) {
+    const rows = [['Name', offer.name], ['Phone', offer.phone], ['City', offer.city]].filter(([, value]) => value);
+    const use = el('button', { type: 'button' }, 'Use these details');
+    use.addEventListener('click', () => act('/api/prefill/accept', { householdId: household.id }, 'Your details were saved.'));
+    children.push(el('ul', {}, rows.map(([label, value]) => el('li', {}, `${label}: ${value}`))), use);
+  }
+  if (suggestions.length) {
+    children.push(el('p', {}, 'Dogs in your file. Choose one to start the Add a dog form below:'));
+    children.push(el('div', { class: 'quick' }, suggestions.map(dog => {
+      const button = el('button', { type: 'button' }, `Add ${dog.name}`);
+      button.addEventListener('click', () => {
+        const name = main.querySelector('input[name="name"]');
+        const breed = main.querySelector('input[name="breed"]');
+        const age = main.querySelector('input[name="approximateAge"]');
+        if (!name || !breed || !age) return;
+        name.value = dog.name;
+        breed.value = dog.breed;
+        age.focus();
+        status.textContent = `Enter ${dog.name}'s birth date or approximate age, then choose Add dog.`;
+      });
+      return button;
+    })));
+  }
+  const dismiss = el('button', { type: 'button' }, 'No thanks');
+  dismiss.addEventListener('click', () => act('/api/prefill/dismiss', {}, 'We will not suggest these again.'));
+  children.push(dismiss, status);
+  return section('We found your details', ...children);
+}
+
 async function loadAccount() {
   const selected = picker.value;
   account = await api('/api/me');
@@ -59,12 +107,17 @@ async function render() {
   if (!household) {
     main.replaceChildren(heading, notice('No household is assigned. Contact Taurus K9 to arrange access.'));
   } else {
-    const dogsResult = await attempt(() => api(`/api/households/${household.id}/dogs`));
+    const [dogsResult, prefill] = await Promise.all([
+      attempt(() => api(`/api/households/${household.id}/dogs`)),
+      attempt(() => api('/api/prefill'))
+    ]);
     const dogs = dogsResult.data ? dogsResult.data.dogs : [];
     const send = (path, method, body) => api(path, { method, csrf: account.csrfToken, body });
-    main.replaceChildren(
+    const offer = prefill.data && prefill.data.offer ? prefillSection(prefill.data.offer, household, dogs, send) : null;
+    main.replaceChildren(...[
       heading,
       message,
+      offer,
       section('Owner information', editor([
         field('Contact name', 'contactName', household.contact_name, { required: true }),
         field('Phone (optional)', 'phone', household.phone, { maxLength: 40, type: 'tel' }),
@@ -78,7 +131,8 @@ async function render() {
           field('Breed / mix (optional)', 'breed'),
           field('Birth date (optional)', 'birthDate', '', { maxLength: 10, type: 'date' }),
           field('Approximate age (if birth date is unknown)', 'approximateAge', '', { maxLength: 80 })
-        ], 'Add dog', data => send(`/api/households/${household.id}/dogs`, 'POST', data))));
+        ], 'Add dog', data => send(`/api/households/${household.id}/dogs`, 'POST', data)))
+    ].filter(Boolean));
   }
   main.setAttribute('aria-busy', 'false');
   announce.textContent = 'Owner information and dogs loaded.';
