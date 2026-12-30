@@ -8,7 +8,7 @@ const invoiceStatuses = { open: 'Payment due', paid: 'Paid', uncollectible: 'Pas
 const quickLinks = [
   ['/portal/account.html', 'Manage dogs'],
   ['/portal/records.html', 'Vet records'],
-  ['/portal/app.html#/agreement', 'My agreement'],
+  ['/portal/agreement.html', 'My agreement'],
   ['/portal/app.html#/payments', 'Invoices and payments'],
   ['/portal/account.html', 'Owner information']
 ];
