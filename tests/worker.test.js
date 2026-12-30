@@ -467,7 +467,7 @@ test('portal branding uses the homepage logo with matching restrictive CSP polic
   assert.ok(body.includes(`<img src="${logo}" alt="" width="64" height="64">`));
   assert.match(body, /<span class="brand-mark" aria-hidden="true">\s*<img /);
   const policy = body.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
-  assert.equal(policy, `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' ${logo}; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`);
+  assert.equal(policy, `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' ${logo}; connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; object-src 'none'`);
   assert.equal(response.headers.get('content-security-policy'), `${policy}; frame-ancestors 'none'`);
 });
 test('unauthenticated and fabricated sessions cannot access protected endpoints', async () => {

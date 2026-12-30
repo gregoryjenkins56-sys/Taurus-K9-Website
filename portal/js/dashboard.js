@@ -12,7 +12,9 @@ const quickLinks = [
   ['/portal/payments.html', 'Invoices and payments'],
   ['/portal/account.html', 'Owner information']
 ];
+const embedSandbox = 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox';
 let account;
+let player;
 
 function billingStat(result) {
   if (result.error) return stat('Balance due', '\u2014', isStatus(result, 503) ? 'Payments are not set up yet' : 'Could not be loaded');
@@ -65,6 +67,46 @@ function trainingSection(dogs, result) {
   })));
 }
 
+function openVideo(video) {
+  if (!player) {
+    player = el('dialog', { class: 'video-dialog', 'aria-labelledby': 'video-title' });
+    player.addEventListener('close', () => player.replaceChildren());
+    player.addEventListener('click', event => { if (event.target === player) player.close(); });
+    document.body.append(player);
+  }
+  const close = el('button', { type: 'button', class: 'video-close' }, 'Close');
+  close.addEventListener('click', () => player.close());
+  player.replaceChildren(
+    el('div', { class: 'video-head' }, el('h2', { id: 'video-title' }, video.title), close),
+    el('iframe', {
+      class: 'video-frame', title: `${video.title} (training video)`,
+      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.youtubeId)}?rel=0&playsinline=1`,
+      referrerpolicy: 'strict-origin-when-cross-origin', sandbox: embedSandbox,
+      allow: 'encrypted-media; picture-in-picture; fullscreen', allowfullscreen: ''
+    }));
+  player.showModal();
+}
+
+function videosSection(dogs, result) {
+  if (!dogs.length) return null;
+  if (result.error) {
+    return section('Training videos', notice(isStatus(result, 503)
+      ? 'Training videos will appear here once they are turned on.'
+      : 'Training videos could not be loaded. Refresh to try again.'));
+  }
+  const videos = result.data.videos;
+  return section('Training videos', el('div', { class: 'dash-grid' }, dogs.map(dog => {
+    const mine = videos.filter(video => video.dogId === dog.id);
+    return card(dog.name, mine.length
+      ? el('ul', { class: 'video-list' }, mine.map(video => {
+        const watch = el('button', { type: 'button', class: 'video-watch' }, `Watch: ${video.title}`);
+        watch.addEventListener('click', () => openVideo(video));
+        return el('li', {}, watch, el('small', { class: 'muted' }, dateText(video.createdAt)));
+      }))
+      : el('p', { class: 'muted' }, 'No videos yet. Taurus K9 will post training videos here.'));
+  })));
+}
+
 function invoiceSection(result) {
   if (result.error || !result.data.linked) return null;
   const invoices = result.data.invoices.slice(0, 5);
@@ -86,10 +128,11 @@ async function render() {
   } else {
     const dogsResult = await attempt(() => api(`/api/households/${household.id}/dogs`));
     const dogs = dogsResult.data ? dogsResult.data.dogs : [];
-    const [payments, agreements, updates, ...recordResults] = await Promise.all([
+    const [payments, agreements, updates, videos, ...recordResults] = await Promise.all([
       attempt(() => api('/api/payments')),
       attempt(() => api('/api/agreements')),
       attempt(() => api('/api/dog-updates')),
+      attempt(() => api('/api/dog-videos')),
       ...dogs.map(dog => attempt(() => api(`/api/dogs/${dog.id}/records`)))
     ]);
     main.replaceChildren(
@@ -102,6 +145,7 @@ async function render() {
         ? el('div', { class: 'dash-grid' }, dogs.map((dog, index) => dogCard(dog, recordResults[index])))
         : notice('No dogs yet. Add your first dog from Owner information and dogs.')),
       trainingSection(dogs, updates),
+      videosSection(dogs, videos),
       invoiceSection(payments),
       section('Quick links', el('div', { class: 'quick' }, quickLinks.map(([href, label]) => el('a', { class: 'button', href }, label)))));
   }

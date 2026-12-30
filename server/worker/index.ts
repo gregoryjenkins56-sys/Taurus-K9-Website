@@ -1,6 +1,7 @@
 import { appConfig, finishLogin, HttpError, logout, rateLimit, requireCsrf, requireIdentity, requireStaff, startLogin } from './auth.ts';
 import type { Env, Identity } from './auth.ts';
 import { agreementRoutes } from './agreements.ts';
+import { dogVideoRoutes } from './dog-videos.ts';
 import { enqueueHubspot, hubspotDiagnostics, hubspotEnabled, processHubspot } from './hubspot.ts';
 import { input, json, text } from './http.ts';
 import { operationsRoutes } from './operations.ts';
@@ -80,6 +81,8 @@ async function api(request: Request, env: Env, path: string) {
   if (recordResponse) return recordResponse;
   const updateResponse = await updateRoutes(request, env, path, identity, input);
   if (updateResponse) return updateResponse;
+  const dogVideoResponse = await dogVideoRoutes(request, env, path, identity, input);
+  if (dogVideoResponse) return dogVideoResponse;
   const paymentResponse = await paymentRoutes(request, env, path, identity, input);
   if (paymentResponse) return paymentResponse;
   const operationsResponse = await operationsRoutes(request, env, path, identity);
@@ -185,7 +188,7 @@ function secure(response: Response, portal: boolean) {
   if (portal) {
     headers.set('cache-control', 'no-store');
     headers.set('x-frame-options', 'DENY');
-    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://242184033.fs1.hubspotusercontent-na2.net/hubfs/242184033/Logo/Taurus%20K9%20NBG.png; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'");
+    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://242184033.fs1.hubspotusercontent-na2.net/hubfs/242184033/Logo/Taurus%20K9%20NBG.png; connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'");
     headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
   }
   return new Response(response.body, { status: response.status, headers });
