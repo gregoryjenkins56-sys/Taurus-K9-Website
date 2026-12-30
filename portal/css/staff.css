@@ -1,5 +1,5 @@
-body.staff { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100vh; background: #f6f4ef; color: #1d1a17; }
-.s-side { background: linear-gradient(180deg, #1b1714 0%, #14110f 60%, #0d0b0a 100%); color: #f3ead9; padding: 1.2rem .9rem; display: flex; flex-direction: column; gap: 1.2rem; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+body.staff { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; background: #f6f4ef; color: #1d1a17; }
+.s-side { background: linear-gradient(180deg, #1b1714 0%, #14110f 60%, #0d0b0a 100%); color: #f3ead9; padding: 1.2rem .9rem; display: flex; flex-direction: column; gap: 1.2rem; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; }
 .s-side :focus-visible { outline-color: #f5d68a; }
 .s-brand { display: flex; flex-direction: column; align-items: center; text-align: center; text-decoration: none; color: #e8c06a; gap: .2rem; padding: .4rem 0; }
 .s-brand img { width: 72px; height: 72px; object-fit: contain; }
@@ -58,12 +58,19 @@ body.staff { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-hei
   .s-grid { grid-template-columns: 1fr; }
   .s-columns { grid-template-columns: 1fr; }
 }
+/* Phones and small tablets: one column, with the menu as a single row you scroll sideways so page content starts near the top. */
 @media (max-width: 850px) {
-  body.staff { grid-template-columns: 1fr; }
-  .s-side { position: static; height: auto; }
-  #s-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
+  body.staff { grid-template-columns: minmax(0, 1fr); }
+  .s-side { position: static; height: auto; min-width: 0; padding: .8rem .9rem; gap: .6rem; overflow: visible; }
+  .s-brand { padding: 0; }
+  .s-brand img { width: 48px; height: 48px; }
+  .s-brand-name { font-size: 1.4rem; }
+  .s-brand-tag { display: none; }
+  #s-nav { display: flex; gap: .3rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: .4rem; }
   .s-nav-group { display: contents; }
   .s-nav-group + .s-nav-group { margin: 0; padding: 0; border: 0; }
+  #s-nav a { flex: 0 0 auto; white-space: nowrap; min-height: 44px; scroll-snap-align: start; }
+  .s-top { padding: .9rem 0; }
 }
 
 .s-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
