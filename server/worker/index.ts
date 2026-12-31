@@ -4,6 +4,7 @@ import { agreementRoutes } from './agreements.ts';
 import { dogVideoRoutes } from './dog-videos.ts';
 import { enqueueHubspot, hubspotDiagnostics, hubspotEnabled, processHubspot } from './hubspot.ts';
 import { input, json, text } from './http.ts';
+import { invoiceRoutes } from './invoices.ts';
 import { operationsRoutes } from './operations.ts';
 import { paymentRoutes } from './payments.ts';
 import { videoApi } from './videos.ts';
@@ -86,6 +87,8 @@ async function api(request: Request, env: Env, path: string) {
   if (dogVideoResponse) return dogVideoResponse;
   const siteResponse = await siteRequestRoutes(request, env, path, identity, input);
   if (siteResponse) return siteResponse;
+  const invoiceResponse = await invoiceRoutes(request, env, path, identity, input);
+  if (invoiceResponse) return invoiceResponse;
   const paymentResponse = await paymentRoutes(request, env, path, identity, input);
   if (paymentResponse) return paymentResponse;
   const operationsResponse = await operationsRoutes(request, env, path, identity);
