@@ -1,5 +1,6 @@
 import { api, ApiError, attempt, dateText, el, notice, signInLinks, table, wireLogout } from './common.js';
 import { duplicatesView } from './duplicates.js';
+import { paymentsSummaryBody } from './payments-summary.js';
 import { websitePanel } from './site-requests.js';
 
 const main = document.getElementById('content');
@@ -317,13 +318,18 @@ function billingRow(household, customers) {
 }
 
 async function billingView() {
-  const result = await attempt(() => api('/api/admin/billing-links'));
+  const [summary, result] = await Promise.all([
+    attempt(() => api('/api/admin/payments-summary')),
+    attempt(() => api('/api/admin/billing-links'))
+  ]);
+  const summaryPanel = panel('Payments summary', 'card', ...paymentsSummaryBody(summary));
   if (result.error) {
-    return [notice(result.error instanceof ApiError && result.error.status === 503 ? 'Add the STRIPE_KEY secret to turn on billing links.' : failed(result))];
+    const missingKey = result.error instanceof ApiError && result.error.status === 503;
+    return missingKey ? [notice('Add the STRIPE_KEY secret to turn on billing links.')] : [summaryPanel, notice(failed(result))];
   }
   const { households, customers } = result.data;
-  if (!households.length) return [notice('No client households yet.')];
-  return [notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
+  if (!households.length) return [summaryPanel, notice('No client households yet.')];
+  return [summaryPanel, notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
     table('Households', ['Household', 'Phone', 'City', 'Stripe customer', 'Status'], households.map(household => billingRow(household, customers)))];
 }
 
