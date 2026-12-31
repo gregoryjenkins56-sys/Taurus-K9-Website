@@ -324,3 +324,8 @@ separately. No private files belong in this public static repository.
   template/field configuration, real provider/payment/archive adapters and credentials
   stored outside this repository. Missing proposed properties require a separate
   authorized schema decision; this module never assumes or creates them.
+# Staff lead invoices
+
+The staff Billing Links page can preview an eligible HubSpot contact and an active one-time USD Stripe price before creating a draft invoice. The invoice is not finalized or emailed. Confirm owner, email, dog and price in the preview; if a follow-up fails, check Stripe and HubSpot before retrying.
+
+The Stripe key needs **Prices Read, Products Read, Customers Write, and Invoices Write**. The HubSpot token needs contact/property read access, contact write access and notes write access. Contacts use `hs_lead_status` and `stripe_customer_id`; the optional dog-name contact property is configured by `CONTACT_DOG_NAME_PROPERTY` in `server/worker/billing-picker.ts` (currently `dog_name`). If that contact property does not exist, staff can enter the dog name manually.

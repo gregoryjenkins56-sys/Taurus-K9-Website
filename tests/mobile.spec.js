@@ -67,3 +67,40 @@ for (const [name, width, height] of devices) {
     await page.screenshot({ path: testInfo.outputPath(`staff-duplicates-${width}.png`), fullPage: true });
   });
 }
+
+test('billing picker previews editable dog details before creating a draft', async ({ page }) => {
+  await staffPortal(page);
+  const writes = [];
+  await page.route('**/api/admin/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/admin/billing/leads') {
+      await route.fulfill({ json: { leads: [{ id: '55', firstname: 'Jane', lastname: 'Owner', email: 'jane@example.test', hs_lead_status: 'NEW', dogName: 'River' }] } });
+    } else if (path === '/api/admin/billing/services') {
+      await route.fulfill({ json: { services: [{ priceId: 'price_test123456', name: 'Training', amountMinor: 175000, currency: 'usd' }] } });
+    } else if (path === '/api/admin/billing/invoice-preview') {
+      writes.push({ path, data: route.request().postDataJSON() });
+      await route.fulfill({ json: { ownerName: 'Jane Owner', email: 'jane@example.test', dogName: 'Moss', service: { name: 'Training', amountMinor: 175000, currency: 'usd' }, existingCustomer: false, previewDigest: 'a'.repeat(64) } });
+    } else if (path === '/api/admin/billing/invoice-draft') {
+      writes.push({ path, data: route.request().postDataJSON(), headers: route.request().headers() });
+      await route.fulfill({ json: { invoiceId: 'in_test123456', dashboardUrl: 'https://dashboard.stripe.com/invoices/in_test123456' } });
+    } else if (path === '/api/admin/billing-links') {
+      await route.fulfill({ json: { households: [], customers: [] } });
+    } else {
+      await route.fulfill({ status: 404, json: { error: 'Not found.' } });
+    }
+  });
+  await page.goto('/portal/staff.html#/billing-links');
+  await page.getByRole('combobox', { name: 'Lead', exact: true }).selectOption('55');
+  await page.getByRole('combobox', { name: 'Service', exact: true }).selectOption('price_test123456');
+  const dog = page.getByLabel('Dog name');
+  await expect(dog).toHaveValue('River');
+  await dog.fill('Moss');
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await expect(page.getByText('A new Stripe customer will be created')).toBeVisible();
+  expect(writes).toHaveLength(1);
+  await page.getByRole('button', { name: 'Confirm and Create Draft' }).click();
+  await expect(page.getByRole('link', { name: 'Open in Stripe' })).toBeVisible();
+  expect(writes[1].data).toEqual({ contactId: '55', priceId: 'price_test123456', dogName: 'Moss', confirmed: true });
+  expect(writes[1].headers['idempotency-key']).toBeTruthy();
+  expect(writes[1].headers['x-invoice-preview']).toBe('a'.repeat(64));
+});
