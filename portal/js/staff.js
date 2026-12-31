@@ -2,6 +2,7 @@ import { api, ApiError, attempt, dateText, el, notice, signInLinks, table, wireL
 import { duplicatesView } from './duplicates.js';
 import { paymentsSummaryBody } from './payments-summary.js';
 import { websitePanel } from './site-requests.js';
+import { billingPicker } from './billing-picker.js';
 
 const main = document.getElementById('content');
 const heading = document.getElementById('s-title');
@@ -318,18 +319,20 @@ function billingRow(household, customers) {
 }
 
 async function billingView() {
-  const [summary, result] = await Promise.all([
+  const [summary, result, picker] = await Promise.all([
     attempt(() => api('/api/admin/payments-summary')),
-    attempt(() => api('/api/admin/billing-links'))
+    attempt(() => api('/api/admin/billing-links')),
+    billingPicker(account.csrfToken)
   ]);
   const summaryPanel = panel('Payments summary', 'card', ...paymentsSummaryBody(summary));
+  const pickerPanel = panel('Create a draft invoice', 'card', picker);
   if (result.error) {
     const missingKey = result.error instanceof ApiError && result.error.status === 503;
-    return missingKey ? [notice('Add the STRIPE_KEY secret to turn on billing links.')] : [summaryPanel, notice(failed(result))];
+    return missingKey ? [pickerPanel, notice('Add the STRIPE_KEY secret to turn on billing links.')] : [pickerPanel, summaryPanel, notice(failed(result))];
   }
   const { households, customers } = result.data;
-  if (!households.length) return [summaryPanel, notice('No client households yet.')];
-  return [summaryPanel, notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
+  if (!households.length) return [pickerPanel, summaryPanel, notice('No client households yet.')];
+  return [pickerPanel, summaryPanel, notice('Pick the Stripe customer for each household. Suggestions match on phone number, name or HubSpot deal name. Confirm each match before saving. Clients only see invoices for the customer linked here.'),
     table('Households', ['Household', 'Phone', 'City', 'Stripe customer', 'Status'], households.map(household => billingRow(household, customers)))];
 }
 

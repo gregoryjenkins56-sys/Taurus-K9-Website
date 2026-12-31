@@ -22,7 +22,7 @@ const deal = (properties = {}) => ({
   properties: { dealname: 'Test lead', dealstage: 'qualifiedtobuy', pipeline: 'default', dog_name: 'River', ...properties },
   associations: { contacts: { results: [{ id: '55', type: 'deal_to_contact' }] } }
 });
-const contact = { id: '55', properties: { firstname: 'Jane', lastname: 'Owner', email: 'Jane@Example.test', phone: '3615550100' } };
+const contact = { id: '55', properties: { firstname: 'Jane', lastname: 'Owner', email: 'Jane@Example.test', phone: '3615550100', hs_lead_status: 'NEW', dog_name: 'River' } };
 const price = {
   id: 'price_test123456', active: true, type: 'one_time', currency: 'usd', unit_amount: 175000, billing_scheme: 'per_unit',
   product: { id: 'prod_test1', name: 'Board & Train 6-8 Weeks', active: true }
@@ -37,14 +37,18 @@ function fake(state = {}) {
     const key = `${method} ${url.host}${url.pathname}`;
     const routes = {
       'GET api.hubapi.com/crm/v3/objects/deals/123': () => reply(state.deal ?? deal()),
-      'GET api.hubapi.com/crm/v3/objects/contacts/55': () => reply(contact),
+      'GET api.hubapi.com/crm/v3/objects/contacts/55': () => reply(state.contact ?? contact),
+      'PATCH api.hubapi.com/crm/v3/objects/contacts/55': () => reply({}),
+      'GET api.hubapi.com/crm/v3/properties/contacts/dog_name': () => reply({ name: 'dog_name' }, state.missingDogProperty ? 404 : 200),
+      'POST api.hubapi.com/crm/v3/objects/contacts/search': () => reply({ results: [state.contact ?? contact, { id: '56', properties: { hs_lead_status: 'BAD_TIMING' } }] }),
+      'POST api.hubapi.com/crm/v3/objects/notes': () => reply({ id: 'note-1' }, state.noteFailure ? 500 : 200),
       'POST api.hubapi.com/crm/v3/objects/deals/search': () => reply({ results: [deal()], total: 1 }),
       'POST api.hubapi.com/crm/v4/associations/deals/contacts/batch/read': () => reply({ results: [{ from: { id: '123' }, to: [{ toObjectId: 55 }] }] }),
       'POST api.hubapi.com/crm/v3/objects/contacts/batch/read': () => reply({ results: [contact] }),
       'GET api.hubapi.com/crm/v3/objects/products': () => reply({ results: [{ properties: { name: 'Board & Train 6-8 Weeks' } }, { properties: { name: 'Food' } }] }),
-      'GET api.stripe.com/v1/prices': () => reply({ data: [price, { ...price, id: 'price_recurring1', type: 'recurring' }, { ...price, id: 'price_retired001', product: { ...price.product, active: false } }] }),
+      'GET api.stripe.com/v1/prices': () => state.priceForbidden ? reply({ secret: 'must-not-leak' }, 403) : reply({ data: [price, { ...price, id: 'price_recurring1', type: 'recurring' }, { ...price, id: 'price_retired001', product: { ...price.product, active: false } }] }),
       'GET api.stripe.com/v1/prices/price_test123456': () => reply(price),
-      'GET api.stripe.com/v1/customers': () => reply({ data: state.customerExists ? [{ id: 'cus_existing1' }] : [] }),
+      'GET api.stripe.com/v1/customers': () => reply({ data: state.customers ?? (state.customerExists ? [{ id: 'cus_existing1', email: contact.properties.email }] : []), has_more: false }),
       'POST api.stripe.com/v1/customers': () => reply({ id: 'cus_new123456' }),
       'POST api.stripe.com/v1/invoices': () => reply({ id: 'in_draft123456', status: 'draft' }),
       'POST api.stripe.com/v1/invoiceitems': () => reply({ id: 'ii_test1' }),
@@ -98,9 +102,9 @@ beforeEach(async () => {
 });
 
 const get = (path, user = 'admin-1') => worker.fetch(new Request(`${origin}${path}`, { headers: { cookie: `tk9_session=${sessions[user].token}` } }), env);
-const post = (path, body, user = 'admin-1') => worker.fetch(new Request(`${origin}${path}`, {
+const post = (path, body, user = 'admin-1', extraHeaders = {}) => worker.fetch(new Request(`${origin}${path}`, {
   method: 'POST',
-  headers: { cookie: `tk9_session=${sessions[user].token}`, origin, 'x-csrf-token': sessions[user].csrf, 'content-type': 'application/json' },
+  headers: { cookie: `tk9_session=${sessions[user].token}`, origin, 'x-csrf-token': sessions[user].csrf, 'content-type': 'application/json', ...extraHeaders },
   body: JSON.stringify(body)
 }), env);
 const good = { dealId: '123', priceId: 'price_test123456', requestId: 'request-0001' };
@@ -191,4 +195,86 @@ test('only drafts created here can be finalized, and finalizing reports whether 
   assert.equal((await (await post('/api/admin/draft-invoices/finalize', { invoiceId: 'in_draft123456' })).json()).linked, true);
   const audited = await db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'invoice.finalized'").first();
   assert.equal(audited.n, 2);
+});
+
+const pickerInput = { contactId: '55', priceId: 'price_test123456', dogName: 'River' };
+
+test('contact picker filters lead statuses and services and is staff-only', async () => {
+  fake();
+  assert.equal((await get('/api/admin/billing/leads', 'reviewer-1')).status, 403);
+  const found = await (await get('/api/admin/billing/leads')).json();
+  assert.equal(found.leads.length, 1);
+  assert.equal(found.leads[0].dogName, 'River');
+  const search = JSON.parse(calls.find(call => call.path.endsWith('/contacts/search')).body);
+  assert.deepEqual(search.filterGroups[0].filters[0].values, ['NEW', 'OPEN', 'IN_PROGRESS', 'ATTEMPTED_TO_CONTACT', 'CONNECTED', 'OPEN_DEAL']);
+  await get('/api/admin/billing/leads');
+  assert.equal(calls.filter(call => call.path.endsWith('/contacts/search')).length, 1);
+  const services = await (await get('/api/admin/billing/services')).json();
+  assert.deepEqual(services.services.map(item => item.priceId), ['price_test123456']);
+});
+
+test('picker validates input, requires explicit confirmation, and preview makes no writes', async () => {
+  fake();
+  for (const body of [{ ...pickerInput, contactId: 'bad' }, { ...pickerInput, priceId: 'bad' }, { ...pickerInput, dogName: '   ' }]) {
+    assert.equal((await post('/api/admin/billing/invoice-preview', body)).status, 400);
+  }
+  assert.equal((await post('/api/admin/billing/invoice-draft', pickerInput)).status, 400);
+  assert.equal((await post('/api/admin/billing/invoice-draft', { ...pickerInput, confirmed: 'true' })).status, 400);
+  const preview = await (await post('/api/admin/billing/invoice-preview', pickerInput)).json();
+  assert.equal(preview.ownerName, 'Jane Owner');
+  assert.equal(preview.existingCustomer, false);
+  assert.equal(calls.filter(call => call.method !== 'GET').length, 0);
+});
+
+test('picker reuses exact-email or linked customers instead of creating duplicates', async () => {
+  for (const state of [
+    { customers: [{ id: 'cus_wrong111', email: 'other@example.test' }, { id: 'cus_existing1', email: contact.properties.email }] },
+    { contact: { ...contact, properties: { ...contact.properties, stripe_customer_id: 'cus_existing1' } } }
+  ]) {
+    fake(state);
+    const preview = await (await post('/api/admin/billing/invoice-preview', pickerInput)).json();
+    assert.equal(preview.existingCustomer, true);
+    const response = await post('/api/admin/billing/invoice-draft', { ...pickerInput, confirmed: true }, 'admin-1',
+      { 'idempotency-key': 'request-0001', 'x-invoice-preview': preview.previewDigest });
+    assert.equal(response.status, 201);
+    assert.equal(calls.filter(call => call.method === 'POST' && call.path === '/v1/customers').length, 0);
+    const invoiceCall = calls.find(call => call.method === 'POST' && call.path === '/v1/invoices');
+    assert.equal(form(invoiceCall).get('customer'), 'cus_existing1');
+    assert.equal(invoiceCall.headers['idempotency-key'], 'billing-invoice-request-0001');
+    assert.equal(form(invoiceCall).get('auto_advance'), 'false');
+    assert.equal(form(invoiceCall).get('days_until_due'), '30');
+    assert.equal(form(calls.find(call => call.path === '/v1/invoiceitems')).get('description'), 'Board & Train 6-8 Weeks - River');
+    assert.equal(calls.filter(call => /finalize|\/send|\/pay/.test(call.path)).length, 0);
+  }
+});
+
+test('picker creates and stores a new customer, records the draft and updates HubSpot', async () => {
+  fake();
+  const response = await post('/api/admin/billing/invoice-draft', { ...pickerInput, confirmed: true }, 'admin-1', { 'idempotency-key': 'request-0002' });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).invoiceId, 'in_draft123456');
+  const updates = calls.filter(call => call.method === 'PATCH').map(call => JSON.parse(call.body).properties);
+  assert.deepEqual(updates, [{ stripe_customer_id: 'cus_new123456' }, { hs_lead_status: 'OPEN_DEAL' }]);
+  assert.equal(calls.filter(call => call.path === '/crm/v3/objects/notes').length, 1);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'invoice.draft_created'").first()).n, 1);
+});
+
+test('changed preview and follow-up failures do not falsely report success', async () => {
+  fake();
+  const preview = await (await post('/api/admin/billing/invoice-preview', pickerInput)).json();
+  fake({ contact: { ...contact, properties: { ...contact.properties, firstname: 'Changed' } } });
+  assert.equal((await post('/api/admin/billing/invoice-draft', { ...pickerInput, confirmed: true }, 'admin-1',
+    { 'x-invoice-preview': preview.previewDigest })).status, 409);
+  assert.equal(stripeWrites().length, 0);
+  fake({ noteFailure: true });
+  const failed = await post('/api/admin/billing/invoice-draft', { ...pickerInput, confirmed: true });
+  assert.equal(failed.status, 502);
+  assert.match((await failed.json()).error, /may have been created/);
+});
+
+test('Stripe permission errors are clear without exposing provider bodies', async () => {
+  fake({ priceForbidden: true });
+  const response = await get('/api/admin/billing/services');
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'Stripe key needs more permissions.' });
 });

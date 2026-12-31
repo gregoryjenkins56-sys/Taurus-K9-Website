@@ -16,9 +16,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', csrf, body } = {}) {
+export async function api(path, { method = 'GET', csrf, body, idempotencyKey, invoicePreview } = {}) {
   const headers = {};
   if (csrf) headers['x-csrf-token'] = csrf;
+  if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
+  if (invoicePreview) headers['x-invoice-preview'] = invoicePreview;
   if (body !== undefined) headers['content-type'] = 'application/json';
   const response = await fetch(path, {
     method,
