@@ -1,5 +1,7 @@
 import { HttpError, requireStaff } from './auth.ts';
 import type { Env, Identity } from './auth.ts';
+import { summarize } from './payments-summary.ts';
+import type { SummaryDog, SummaryLink } from './payments-summary.ts';
 
 type PaymentsEnv = Env & { STRIPE_KEY?: string };
 type Input = (request: Request, allowed: string[], limit?: number) => Promise<Record<string, unknown>>;
@@ -8,6 +10,7 @@ interface StripeInvoice {
   total: number; amount_due: number; amount_paid: number; due_date: number | null; created: number;
   hosted_invoice_url: string | null; status_transitions?: { paid_at: number | null };
   lines?: { data?: { description?: string | null }[] };
+  customer?: string | null; amount_remaining?: number; metadata?: Record<string, string> | null;
 }
 interface StripeCustomer { id: string; name: string | null; email: string | null; phone: string | null }
 
@@ -26,6 +29,29 @@ async function stripeInvoices(env: PaymentsEnv, customer: string) {
   }
   const body = await response.json() as { data?: StripeInvoice[] };
   return body.data ?? [];
+}
+
+// Read-only: lists up to 500 invoices across all customers for the staff payments summary.
+async function stripeAllInvoices(env: PaymentsEnv) {
+  const invoices: StripeInvoice[] = [];
+  let after = '';
+  let truncated = false;
+  for (let page = 0; page < 5; page++) {
+    const params = new URLSearchParams({ limit: '100' });
+    if (after) params.set('starting_after', after);
+    const response = await fetch(`https://api.stripe.com/v1/invoices?${params}`, { headers: { authorization: `Bearer ${env.STRIPE_KEY}` }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) {
+      console.error('stripe_invoice_summary_request_failed', { status: response.status });
+      throw new HttpError(502, 'Invoices could not be loaded. Please try again later.');
+    }
+    const body = await response.json() as { data?: StripeInvoice[]; has_more?: boolean };
+    const data = body.data ?? [];
+    invoices.push(...data);
+    if (!body.has_more || !data.length) break;
+    after = data[data.length - 1].id;
+    if (page === 4) truncated = true;
+  }
+  return { invoices, truncated };
 }
 
 async function stripeCustomers(env: PaymentsEnv) {
@@ -141,6 +167,20 @@ export async function paymentRoutes(request: Request, env: Env, path: string, id
     const customers = await stripeCustomers(keyed);
     const deals = await hubspotDeals(keyed, customers.map(customer => customer.id));
     return json({ households, customers: customers.map(customer => ({ ...customer, deals: deals[customer.id] ?? [] })), limit: 200 });
+  }
+  if (path === '/api/admin/payments-summary') {
+    requireStaff(identity, true);
+    if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Payments are not configured. Add the Stripe key first.');
+    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    const [linked, dogRows] = await Promise.all([
+      env.DB.prepare(
+        `SELECT l.household_id AS householdId, l.stripe_customer_id AS customerId, h.contact_name AS contactName
+         FROM stripe_customer_links l JOIN households h ON h.id = l.household_id LIMIT 500`
+      ).all<SummaryLink>(),
+      env.DB.prepare('SELECT id, household_id AS householdId, name FROM dogs LIMIT 2000').all<SummaryDog>()
+    ]);
+    const { invoices, truncated } = await stripeAllInvoices(keyed);
+    return json(summarize(invoices, linked.results, dogRows.results, truncated));
   }
   if (path === '/api/admin/stripe-links') {
     requireStaff(identity, true);
