@@ -35,6 +35,18 @@ const audit = (env: Env, user: string, action: string, resource: string) =>
   env.DB.prepare('INSERT INTO audit_logs(id, actor_id, action, resource_id) VALUES (?, ?, ?, ?)')
     .bind(crypto.randomUUID(), user, action, resource);
 
+// Turns an unexpected failure into a message that names the step and the error type only (no keys, bodies or customer data).
+async function step<T>(label: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    const name = error instanceof Error ? error.name : 'UnknownError';
+    console.error('invoice_step_failed', { step: label, name });
+    throw new HttpError(502, `${label} could not be completed (${name}).`);
+  }
+}
+
 async function hubspot<T>(env: InvoiceEnv, path: string, body?: unknown): Promise<T> {
   const token = env.HUBSPOT_ACCESS_TOKEN?.trim();
   if (!token) throw new HttpError(503, 'HubSpot is not connected. Add the HubSpot access token first.');
@@ -56,8 +68,10 @@ async function hubspot<T>(env: InvoiceEnv, path: string, body?: unknown): Promis
 }
 
 async function stripe<T>(env: InvoiceEnv, method: 'GET' | 'POST' | 'DELETE', path: string, params: Record<string, string> = {}, idempotencyKey = ''): Promise<T> {
+  const key = env.STRIPE_KEY?.trim();
+  if (!key) throw new HttpError(503, 'Stripe is not connected. Add the Stripe key first.');
   const url = new URL(`https://api.stripe.com${path}`);
-  const headers: Record<string, string> = { authorization: `Bearer ${env.STRIPE_KEY}` };
+  const headers: Record<string, string> = { authorization: `Bearer ${key}` };
   const init: RequestInit = { method, headers, signal: AbortSignal.timeout(10000) };
   if (method === 'GET') url.search = new URLSearchParams(params).toString();
   if (method === 'POST') {
@@ -155,8 +169,8 @@ async function leads(env: InvoiceEnv) {
 
 async function options(env: InvoiceEnv) {
   const [found, prices] = await Promise.all([
-    leads(env),
-    stripe<{ data?: StripePrice[] }>(env, 'GET', '/v1/prices', { active: 'true', type: 'one_time', currency: 'usd', limit: '100', 'expand[]': 'data.product' })
+    step('HubSpot leads', () => leads(env)),
+    step('Stripe prices', () => stripe<{ data?: StripePrice[] }>(env, 'GET', '/v1/prices', { active: 'true', type: 'one_time', currency: 'usd', limit: '100', 'expand[]': 'data.product' }))
   ]);
   const list = products(prices.data ?? []);
   const scan = await hubspotOnlyProducts(env, list.map(item => item.name));
@@ -168,7 +182,7 @@ async function createDraft(env: InvoiceEnv, identity: Identity, data: Record<str
   const priceId = typeof data.priceId === 'string' && pricePattern.test(data.priceId) ? data.priceId : '';
   const requestId = typeof data.requestId === 'string' && requestPattern.test(data.requestId) ? data.requestId : '';
   if (!dealId || !priceId || !requestId) throw new HttpError(400, 'Choose a lead and a service.');
-  const deal = await hubspot<Deal>(env, `/crm/v3/objects/deals/${dealId}?properties=dealname,dealstage,pipeline,dog_name&associations=contacts`);
+  const deal = await step('HubSpot deal', () => hubspot<Deal>(env, `/crm/v3/objects/deals/${dealId}?properties=dealname,dealstage,pipeline,dog_name&associations=contacts`));
   if (deal.properties.pipeline !== salesPipeline || !leadStages.includes(deal.properties.dealstage ?? '')) {
     throw new HttpError(409, 'That deal is no longer an open lead.');
   }
@@ -176,34 +190,34 @@ async function createDraft(env: InvoiceEnv, identity: Identity, data: Record<str
   if (!dogName) throw new HttpError(409, "Add the dog's name to this deal in HubSpot first.");
   const contactId = String(deal.associations?.contacts?.results?.[0]?.id ?? '');
   if (!idPattern.test(contactId)) throw new HttpError(409, 'This deal has no contact in HubSpot.');
-  const contact = await hubspot<Contact>(env, `/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone`);
+  const contact = await step('HubSpot contact', () => hubspot<Contact>(env, `/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone`));
   const email = (contact.properties.email ?? '').trim().toLowerCase();
   if (!email) throw new HttpError(409, "Add the owner's email to the HubSpot contact first.");
   const ownerName = ([contact.properties.firstname, contact.properties.lastname].filter(Boolean).join(' ').trim() || email).slice(0, 120);
-  const price = await stripe<StripePrice>(env, 'GET', `/v1/prices/${priceId}`, { 'expand[]': 'product' });
+  const price = await step('Stripe price', () => stripe<StripePrice>(env, 'GET', `/v1/prices/${priceId}`, { 'expand[]': 'product' }));
   if (!usable(price) || typeof price.product !== 'object' || price.unit_amount === null) {
     throw new HttpError(409, 'That service is not available in Stripe any more.');
   }
   const productName = price.product.name;
-  const existing = await stripe<{ data?: { id: string }[] }>(env, 'GET', '/v1/customers', { email, limit: '1' });
+  const existing = await step('Stripe customer lookup', () => stripe<{ data?: { id: string }[] }>(env, 'GET', '/v1/customers', { email, limit: '1' }));
   let customerId = existing.data?.[0]?.id ?? '';
   let createdCustomer = false;
   if (!customerId) {
     const params: Record<string, string> = { email, name: ownerName, 'metadata[source]': source, 'metadata[hubspot_contact_id]': contactId };
     const phone = (contact.properties.phone ?? '').trim();
     if (phone) params.phone = phone;
-    customerId = (await stripe<{ id: string }>(env, 'POST', '/v1/customers', params, `tk9-customer-${contactId}`)).id;
+    customerId = (await step('Stripe customer creation', () => stripe<{ id: string }>(env, 'POST', '/v1/customers', params, `tk9-customer-${contactId}`))).id;
     createdCustomer = true;
   }
-  const invoice = await stripe<{ id: string }>(env, 'POST', '/v1/invoices', {
+  const invoice = await step('Stripe invoice', () => stripe<{ id: string }>(env, 'POST', '/v1/invoices', {
     customer: customerId, collection_method: 'send_invoice', days_until_due: '30', auto_advance: 'false',
     pending_invoice_items_behavior: 'exclude', 'metadata[source]': source, 'metadata[dog]': dogName,
     'metadata[hubspot_deal_id]': dealId, 'metadata[created_by]': identity.id
-  }, `tk9-invoice-${requestId}`);
+  }, `tk9-invoice-${requestId}`));
   try {
-    await stripe(env, 'POST', '/v1/invoiceitems', {
+    await step('Stripe invoice line', () => stripe(env, 'POST', '/v1/invoiceitems', {
       customer: customerId, invoice: invoice.id, price: priceId, description: `${productName} ${dash} ${dogName}`, 'metadata[dog]': dogName
-    }, `tk9-item-${requestId}`);
+    }, `tk9-item-${requestId}`));
   } catch (error) {
     try {
       await stripe(env, 'DELETE', `/v1/invoices/${invoice.id}`);
@@ -222,8 +236,8 @@ async function createDraft(env: InvoiceEnv, identity: Identity, data: Record<str
 }
 
 async function drafts(env: InvoiceEnv) {
-  const result = await stripe<{ data?: StripeInvoice[] }>(env, 'GET', '/v1/invoices', { status: 'draft', limit: '50' });
-  const { results } = await env.DB.prepare('SELECT stripe_customer_id AS customerId FROM stripe_customer_links LIMIT 500').all<{ customerId: string }>();
+  const result = await step('Stripe drafts list', () => stripe<{ data?: StripeInvoice[] }>(env, 'GET', '/v1/invoices', { status: 'draft', limit: '50' }));
+  const { results } = await step('Linked customers lookup', () => env.DB.prepare('SELECT stripe_customer_id AS customerId FROM stripe_customer_links LIMIT 500').all<{ customerId: string }>());
   const linked = new Set(results.map(row => row.customerId));
   return (result.data ?? []).filter(invoice => invoice.metadata?.source === source).map(invoice => ({
     id: invoice.id, customerName: invoice.customer_name ?? null, dogName: invoice.metadata?.dog ?? '',
@@ -236,10 +250,10 @@ async function drafts(env: InvoiceEnv) {
 async function finalize(env: InvoiceEnv, identity: Identity, data: Record<string, unknown>) {
   const id = typeof data.invoiceId === 'string' && invoicePattern.test(data.invoiceId) ? data.invoiceId : '';
   if (!id) throw new HttpError(400, 'Choose a draft invoice.');
-  const invoice = await stripe<StripeInvoice>(env, 'GET', `/v1/invoices/${id}`);
+  const invoice = await step('Stripe invoice lookup', () => stripe<StripeInvoice>(env, 'GET', `/v1/invoices/${id}`));
   if (invoice.metadata?.source !== source) throw new HttpError(409, 'Only drafts created here can be finalized here. Finalize other invoices in Stripe.');
   if (invoice.status !== 'draft') throw new HttpError(409, 'This invoice is not a draft any more.');
-  const done = await stripe<{ id: string; status: string }>(env, 'POST', `/v1/invoices/${id}/finalize`, { auto_advance: 'false' });
+  const done = await step('Stripe finalize', () => stripe<{ id: string; status: string }>(env, 'POST', `/v1/invoices/${id}/finalize`, { auto_advance: 'false' }));
   await audit(env, identity.id, 'invoice.finalized', id).run();
   const link = invoice.customer
     ? await env.DB.prepare('SELECT household_id FROM stripe_customer_links WHERE stripe_customer_id = ?').bind(invoice.customer).first()
@@ -253,7 +267,7 @@ export async function invoiceRoutes(request: Request, env: Env, path: string, id
   if (!reading && !writing) return null;
   requireStaff(identity, true);
   const keyed = env as InvoiceEnv;
-  if (!keyed.STRIPE_KEY) throw new HttpError(503, 'Stripe is not connected. Add the Stripe key first.');
+  if (!keyed.STRIPE_KEY?.trim()) throw new HttpError(503, 'Stripe is not connected. Add the Stripe key first.');
   if (request.method !== (reading ? 'GET' : 'POST')) throw new HttpError(405, 'Method not allowed.');
   if (path === '/api/admin/invoice-options') return json(await options(keyed));
   if (path === '/api/admin/draft-invoices') return json({ drafts: await drafts(keyed) });
